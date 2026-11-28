@@ -84,6 +84,8 @@ images. Each path is relative to the asset pack. Static skins omit
 gutters. Both ``frames`` and ``ticks_per_frame`` are positive integers.
 Frame zero is the resting pose used while moving. A server-provided
 replacement for the rules sprite takes priority over its local skin pool.
+The rules sprite also appears while a skin loads or when a strip cannot be
+divided into equal frames.
 
 Invalid or missing graphics data logs an asset loading error and keeps the
 client in its loading state. There is no hardcoded graphics fallback.

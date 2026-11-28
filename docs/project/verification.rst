@@ -12,8 +12,9 @@ CLI server, GUI server hosting, and tactical RTS UI
 **Rifleman skin prototype.** Graphics tests validate the optional skin
 configuration. Client rendering tests check the three variants, strip frame
 geometry, frozen playback poses, frame zero during travel, and pose and
-interpolation resets after replay seeks. The bundled art test checks both
-frames of the transparent idle PNG.
+interpolation resets after replay seeks. They also verify fallback for a
+malformed strip and skin retention after the last squad despawns. The
+bundled art test checks both frames of the transparent idle PNG.
 
 **Phone replay controls.** The phone menu test activates both skip buttons
 and the fog control and checks that server-view replays cannot toggle fog.
