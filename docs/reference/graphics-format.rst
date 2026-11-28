@@ -10,7 +10,7 @@ Edit the file and run ``cargo run`` to rebuild the asset pack. Settings are
 read at startup; changing the source while the game runs requires a rebuild
 and restart.
 
-All fields are required; unknown fields are rejected. Colors are sRGB
+The ``squad_skins`` map is optional. Unknown fields are rejected. Colors are sRGB
 ``(red, green, blue)`` tuples with finite components from 0 to 1.
 
 .. code-block:: rust
@@ -40,6 +40,14 @@ All fields are required; unknown fields are rejected. Colors are sRGB
            colors_below: 12.0,
            textures_at: 16.0,
        ),
+       squad_skins: {
+           "textures/units/soldier.png": [
+               (image: "textures/units/soldier.png"),
+               (image: "textures/units/soldier-field.png"),
+               (image: "textures/units/soldier-guard-idle.png",
+                idle: Some((frames: 2, ticks_per_frame: 10))),
+           ],
+       },
    )
 
 ``player_colors`` must contain at least one color. Player slots index the
@@ -69,6 +77,13 @@ colors switch to textures at exactly ``textures_at``. See
 Units and terrain use one shared zoom state. Unit size and crowded-group
 scaling do not affect when units become rectangles. The bundled thresholds are
 12 and 16 pixels per tile. Unit bounds, anchors, and hit tests stay the same.
+
+``squad_skins`` maps a rules sprite path to a non-empty list of soldier
+images. Each path is relative to the asset pack. Static skins omit
+``idle``. An idle PNG lays out equal frames in one horizontal row without
+gutters. Both ``frames`` and ``ticks_per_frame`` are positive integers.
+Frame zero is the resting pose used while moving. A server-provided
+replacement for the rules sprite takes priority over its local skin pool.
 
 Invalid or missing graphics data logs an asset loading error and keeps the
 client in its loading state. There is no hardcoded graphics fallback.

@@ -134,6 +134,13 @@ cell stays empty. Soldiers inherit the root transform, so tile packing and
 movement smoothing move and scale the formation as one piece, and selection
 still hits the unit's bounds.
 
+The ordinary rifle squad has three soldier skins. The visible unit ID and
+soldier slot choose a stable skin. A skin with an idle strip takes its pose
+from the viewed tick, with a phase offset per soldier. It holds its pose
+when playback pauses and uses the resting frame during travel. Squad bounds,
+player tint, distant rectangles, and HUD portraits keep their existing
+behavior.
+
 Tile groups
 -----------
 
