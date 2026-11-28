@@ -391,8 +391,11 @@ impl ReplayCheckpoints {
         }
         let size = game.view.size();
         let tiles = usize::try_from(size.x * size.y).expect("bounded, nonempty maps");
-        // Keep at least two snapshots for a single rewind, even on the largest maps.
+        // Keep two snapshots on the largest maps and space them to cover two rewinds.
         let capacity = ((1024 * 1024) / tiles).clamp(2, 6);
+        if capacity == 2 && !elapsed.is_multiple_of(2 * REPLAY_SKIP_TICKS) {
+            return;
+        }
         if self.by_tick.len() == capacity {
             self.by_tick.pop_first();
         }

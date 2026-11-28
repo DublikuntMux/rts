@@ -25,6 +25,8 @@ Closing the controls after a replay outcome keeps them closed and leaves
 the final tick on screen.
 The checkpoint test runs both formats past the cache limit, verifies that
 rewind starts at the nearest retained tick, and checks the rebuilt state.
+A large-map regression verifies that two consecutive rewinds both reuse a
+checkpoint with the two-entry cache.
 
 **Android upgrade packaging.** The release workflow and Bash blocks parsed.
 The CI signing step signed two APK fixtures for ``cudzinec.rts`` with increasing

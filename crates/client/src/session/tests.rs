@@ -438,6 +438,73 @@ fn rewind_uses_the_nearest_checkpoint_in_a_long_replay() {
 }
 
 #[test]
+fn two_consecutive_rewinds_reuse_a_checkpoint_on_a_large_map() {
+    let tick = 4 * REPLAY_SKIP_TICKS + REPLAY_SKIP_TICKS / 2;
+    let intro = ViewIntro {
+        player: PlayerId(0),
+        players: 2,
+        size: IVec2::splat(768),
+        start: IVec2::ZERO,
+        skirmish: false,
+        fog_disabled: false,
+    };
+    let mut recording = ViewReplay::new("Large map".into(), setup().rules, intro).unwrap();
+    for tick in 0..=tick {
+        recording
+            .push(ViewFrame {
+                tick,
+                ..Default::default()
+            })
+            .unwrap();
+    }
+    let mut session = Session::default();
+    let mut game = session
+        .begin_replay(Recording::View(recording), 0.0)
+        .unwrap();
+    let mut status = SessionStatus::default();
+    let mut network = Network::default();
+    for _ in 0..tick {
+        advance(&mut game, &mut session, &mut status, &mut network, 0.0).unwrap();
+    }
+    let checkpoint = 2 * REPLAY_SKIP_TICKS;
+    assert_eq!(
+        session
+            .replay_checkpoints
+            .by_tick
+            .keys()
+            .copied()
+            .collect::<Vec<_>>(),
+        [checkpoint, 4 * REPLAY_SKIP_TICKS],
+    );
+    let mut timeline = ReplayTimeline {
+        start: 0,
+        tick,
+        end: tick,
+        seeking: false,
+        fog_disabled: None,
+    };
+    for target in [tick - REPLAY_SKIP_TICKS, tick - 2 * REPLAY_SKIP_TICKS] {
+        session
+            .start_seek(&game, &mut timeline, ReplaySkip::Backward)
+            .unwrap();
+        let mut seek = session.seek.take().unwrap();
+        assert_eq!(seek.game.view.tick(), checkpoint);
+        while !seek
+            .advance(
+                session.last_replay.as_ref().unwrap(),
+                &mut session.replay_checkpoints,
+            )
+            .unwrap()
+        {}
+        session.applied_frames = seek.applied_frames;
+        game = seek.game;
+        assert_eq!(game.view.tick(), target);
+        timeline.tick = target;
+        timeline.seeking = false;
+    }
+}
+
+#[test]
 fn absent_network_frame_stalls_without_consuming_input_or_changing_state() {
     let mut session = Session::default();
     let (mut game, mut authority, mut knowledge) = online(&mut session, PlayerId(0));

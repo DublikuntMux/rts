@@ -145,6 +145,8 @@ current playback state and advances it. Rewind resumes from the latest
 checkpoint at or before the target, or rebuilds from the opening if the
 target predates every retained checkpoint. Playback and seeking save a
 checkpoint every ten seconds and keep up to six, with fewer on larger maps.
+Maps limited to two checkpoints use twenty-second spacing so two consecutive
+ten-second rewinds can reuse them.
 Both directions consume the same turns or view frames as normal playback.
 Pre-update applies batches within a time budget while the screen holds the
 previous tick.
