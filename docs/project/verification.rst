@@ -28,10 +28,11 @@ rewind starts at the nearest retained tick, and checks the rebuilt state.
 
 **Android upgrade packaging.** The release workflow and Bash blocks parsed.
 The CI signing step signed two APK fixtures for ``cudzinec.rts`` with increasing
-version codes and verified the same certificate on both. The early release
-preflight rejected missing credentials. Signing removed the temporary
-keystore. An in-place device
-upgrade and publishing with the repository's release key remain unverified.
+version codes and verified the same certificate on both. The early preflight
+rejected missing signing configuration. The signing step accepted a fixture
+with the pinned certificate and rejected one with a different valid signer.
+Signing removed the temporary keystore. An in-place device upgrade and
+publishing with the repository's release key remain unverified.
 
 **Android activity lifetime.** Two Android crash reports captured Winit's
 ``RecreationAttempt``. Gradle manifest and resource processing and release

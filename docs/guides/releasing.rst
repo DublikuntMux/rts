@@ -85,10 +85,17 @@ installed APKs you want to update.
 * ``ANDROID_RELEASE_KEY_ALIAS`` selects the release key.
 * ``ANDROID_RELEASE_KEY_PASSWORD`` unlocks that key.
 
+Set the repository Actions variable ``ANDROID_RELEASE_CERT_SHA256`` to the
+release certificate's 64-digit hexadecimal SHA-256 digest. For an existing
+signed release APK, copy the signer's certificate digest from
+``apksigner verify --print-certs <apk>``. For the first release with a new key,
+use the digest of that key's certificate.
+
 Keep a backup of the keystore and retain the same signing key for subsequent
-releases. The workflow checks for missing signing secrets before starting
-the platform builds. CI signs the unsigned Gradle output, verifies the APK
-signature, and removes the temporary keystore. It uses the release version as
+releases. The workflow checks the signing configuration before starting the
+platform builds. CI verifies the APK signature and compares its certificate
+to the configured digest before uploading. It removes the temporary keystore
+after signing. The workflow uses the release version as
 ``versionName`` and the workflow run number as the increasing ``versionCode``.
 The package ID stays ``cudzinec.rts``. Android preserves saves and replays
 when installing a higher-version APK with the same signing certificate over

@@ -34,8 +34,9 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       previous: ${{ steps.meta.outputs.previous }}
     steps:
-      - name: Require Android signing secrets
+      - name: Require Android signing configuration
         env:
+          ANDROID_RELEASE_CERT_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
           ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
           ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
           ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
@@ -47,6 +48,10 @@ jobs:
                 -z "$ANDROID_RELEASE_KEY_ALIAS" ||
                 -z "$ANDROID_RELEASE_KEY_PASSWORD" ]]; then
             echo "::error::Configure the Android release signing secrets before building a release"
+            exit 1
+          fi
+          if [[ ! "$ANDROID_RELEASE_CERT_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "::error::Set ANDROID_RELEASE_CERT_SHA256 to the release certificate's 64-digit hex digest"
             exit 1
           fi
       - uses: actions/checkout@v7
@@ -241,6 +246,7 @@ jobs:
             -PversionCode="$VERSION_CODE"
       - name: Sign and verify the Android APK
         env:
+          ANDROID_RELEASE_CERT_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
           ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
           ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
           ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
@@ -255,7 +261,18 @@ jobs:
           "$apksigner" sign --ks "$keystore" --ks-key-alias "$ANDROID_RELEASE_KEY_ALIAS" \
             --ks-pass env:ANDROID_RELEASE_STORE_PASSWORD --key-pass env:ANDROID_RELEASE_KEY_PASSWORD \
             --out "$apk" android/app/build/outputs/apk/release/app-release-unsigned.apk
-          "$apksigner" verify --print-certs "$apk"
+          certs="$("$apksigner" verify --print-certs "$apk")"
+          printf '%s\n' "$certs"
+          actual="$(awk '
+            /^(Signer #[0-9]+ |V[0-9.]+ Signer( #[0-9]+)?: )certificate SHA-256 digest: / {
+              digest = tolower($NF)
+              if (!seen[digest]++) print digest
+            }
+          ' <<< "$certs")"
+          if [[ "$actual" != "${ANDROID_RELEASE_CERT_SHA256,,}" ]]; then
+            echo "::error::The APK signing certificate does not match ANDROID_RELEASE_CERT_SHA256"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: rts-android
