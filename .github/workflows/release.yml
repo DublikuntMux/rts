@@ -249,7 +249,7 @@ jobs:
           set -euo pipefail
           keystore="$(mktemp "$RUNNER_TEMP/rts-release-keystore.XXXXXXXX")"
           trap 'rm -f -- "$keystore"' EXIT
-          printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore"
           apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           apk="rts-android-${TAG}.apk"
           "$apksigner" sign --ks "$keystore" --ks-key-alias "$ANDROID_RELEASE_KEY_ALIAS" \
