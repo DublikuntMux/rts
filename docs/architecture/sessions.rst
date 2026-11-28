@@ -141,10 +141,13 @@ Replay seeking
 The phone controls request ten-second skips. Targets clamp to the first or
 last recorded tick. Elapsed time starts at the first frame, which can have
 a nonzero tick in a player-perspective replay. A forward skip copies the
-current playback state and advances it. Rewind rebuilds the recording from
-its opening. Both consume the same turns or view frames as normal playback.
-Pre-update applies batches
-within a time budget while the screen holds the previous tick.
+current playback state and advances it. Rewind resumes from the latest
+checkpoint at or before the target, or rebuilds from the opening if the
+target predates every retained checkpoint. Playback and seeking save a
+checkpoint every ten seconds and keep up to six, with fewer on larger maps.
+Both directions consume the same turns or view frames as normal playback.
+Pre-update applies batches within a time budget while the screen holds the
+previous tick.
 
 Once the seek completes, the new state replaces the displayed match.
 Selection, shot effects, and unit interpolation reset at the jump. The camera

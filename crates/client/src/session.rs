@@ -173,12 +173,19 @@ pub enum ReplaySkip {
     Forward,
 }
 
+const REPLAY_SKIP_TICKS: u32 = 10 * TICK_RATE;
+
 impl ReplaySkip {
     fn target(self, timeline: ReplayTimeline) -> u32 {
-        const SKIP_TICKS: u32 = 10 * TICK_RATE;
         match self {
-            Self::Backward => timeline.tick.saturating_sub(SKIP_TICKS).max(timeline.start),
-            Self::Forward => timeline.tick.saturating_add(SKIP_TICKS).min(timeline.end),
+            Self::Backward => timeline
+                .tick
+                .saturating_sub(REPLAY_SKIP_TICKS)
+                .max(timeline.start),
+            Self::Forward => timeline
+                .tick
+                .saturating_add(REPLAY_SKIP_TICKS)
+                .min(timeline.end),
         }
     }
 }
@@ -345,6 +352,7 @@ pub struct Session {
     submitted_tick: u32,
     recording: Option<Recording>,
     last_replay: Option<Recording>,
+    replay_checkpoints: ReplayCheckpoints,
     seek: Option<ReplaySeek>,
     last_step: f64,
     /// The solo opponent's difficulty, kept by restarts and saved games.
@@ -355,6 +363,46 @@ struct ReplaySeek {
     game: Match,
     target: u32,
     applied_frames: usize,
+}
+
+struct ReplayCheckpoint {
+    game: Match,
+    applied_frames: usize,
+}
+
+#[derive(Default)]
+struct ReplayCheckpoints {
+    start: u32,
+    by_tick: BTreeMap<u32, ReplayCheckpoint>,
+}
+
+impl ReplayCheckpoints {
+    fn remember(&mut self, game: &Match, applied_frames: usize) {
+        let tick = game.view.tick();
+        let elapsed = tick.saturating_sub(self.start);
+        if elapsed == 0
+            || !elapsed.is_multiple_of(REPLAY_SKIP_TICKS)
+            || self.by_tick.contains_key(&tick)
+        {
+            return;
+        }
+        let size = game.view.size();
+        let tiles = usize::try_from(size.x * size.y).expect("bounded, nonempty maps");
+        // Keep at least two snapshots for a single rewind, even on the largest maps.
+        let capacity = ((1024 * 1024) / tiles).clamp(2, 6);
+        if self.by_tick.len() == capacity {
+            self.by_tick.pop_first();
+        }
+        let mut game = game.clone();
+        game.volleys.clear();
+        self.by_tick.insert(
+            tick,
+            ReplayCheckpoint {
+                game,
+                applied_frames,
+            },
+        );
+    }
 }
 
 impl Session {
@@ -381,6 +429,7 @@ impl Session {
         self.received_tick = None;
         self.applied_frames = 0;
         self.seek = None;
+        self.replay_checkpoints = ReplayCheckpoints::default();
     }
 
     /// Starts a solo match on `setup`, played by the local player against computer opponents.
@@ -466,6 +515,7 @@ impl Session {
         let (game, applied_frames) = opening_replay(&replay)?;
         self.archive();
         self.last_replay = Some(replay);
+        self.replay_checkpoints.start = game.view.tick();
         self.applied_frames = applied_frames;
         self.mode = Mode::Playback;
         self.last_step = now;
@@ -484,11 +534,20 @@ impl Session {
         let recording = self.last_replay.as_ref().ok_or("Replay is not loaded.")?;
         let target = direction.target(*timeline);
         let (game, applied_frames) = if target < game.view.tick() {
-            let (mut opening, applied_frames) = opening_replay(recording)?;
-            if game.can_toggle_replay_fog() && game.view.intro().fog_disabled {
-                opening.toggle_replay_fog();
+            let checkpoints = &mut self.replay_checkpoints.by_tick;
+            checkpoints.retain(|&tick, _| tick <= target);
+            let (mut position, applied_frames) =
+                if let Some((_, checkpoint)) = checkpoints.last_key_value() {
+                    (checkpoint.game.clone(), checkpoint.applied_frames)
+                } else {
+                    opening_replay(recording)?
+                };
+            if game.can_toggle_replay_fog()
+                && position.view.intro().fog_disabled != game.view.intro().fog_disabled
+            {
+                position.toggle_replay_fog();
             }
-            (opening, applied_frames)
+            (position, applied_frames)
         } else {
             (game.clone(), self.applied_frames)
         };
@@ -1611,13 +1670,18 @@ fn replay_finish_message(replay: &Recording, game: &Match) -> Result<&'static st
 
 impl ReplaySeek {
     /// Rebuild a recording prefix in slices so even a long rewind leaves the UI responsive.
-    fn advance(&mut self, replay: &Recording) -> Result<bool, String> {
+    fn advance(
+        &mut self,
+        replay: &Recording,
+        checkpoints: &mut ReplayCheckpoints,
+    ) -> Result<bool, String> {
         let start = Instant::now();
         while self.game.view.tick() < self.target {
             if !apply_replay_step(replay, &mut self.game, &mut self.applied_frames)? {
                 return Err("The replay ended before the requested time.".into());
             }
             self.game.volleys.clear();
+            checkpoints.remember(&self.game, self.applied_frames);
             if start.elapsed() >= Duration::from_millis(4) {
                 break;
             }
@@ -1644,7 +1708,7 @@ fn advance_seek(
     let (Some(seek), Some(replay)) = (&mut session.seek, &session.last_replay) else {
         return;
     };
-    let result = match seek.advance(replay) {
+    let result = match seek.advance(replay, &mut session.replay_checkpoints) {
         Ok(false) => return,
         Ok(true) if seek.target == replay_end_tick(replay) => {
             replay_finish_message(replay, &seek.game).map(Some)
@@ -1771,6 +1835,9 @@ fn advance(
                 .as_ref()
                 .ok_or("Replay is not loaded.")?;
             if apply_replay_step(replay, game, &mut session.applied_frames)? {
+                session
+                    .replay_checkpoints
+                    .remember(game, session.applied_frames);
                 if let Some(timeline) = &mut status.replay {
                     timeline.tick = game.view.tick();
                 }

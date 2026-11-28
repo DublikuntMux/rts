@@ -278,6 +278,7 @@ Fog controls for full replays
 Phone replay controls
    The pause button opens a replay panel with elapsed time, ten-second skips
    in both directions, playback, and the fog switch for full replays.
+   Recent playback checkpoints limit how much history a rewind must rebuild.
 
 Rifleman skin prototype
    Ordinary rifle squads have three cosmetic variants. Client graphics can

@@ -269,7 +269,7 @@ fn playback_keeps_the_original_recording_available_after_finishing_and_leaving()
     assert_eq!(session.last_replay.as_ref(), Some(&replay));
 }
 
-fn seek_recordings() -> [(Recording, u32, Option<u64>); 3] {
+fn seek_recordings(ticks: u32) -> [(Recording, u32, Option<u64>); 3] {
     let mut replay = Replay::new(setup()).unwrap();
     let mut sim = replay.simulation().unwrap();
     let mut knowledge = PlayerKnowledge::new(&sim, PlayerId(1));
@@ -281,7 +281,7 @@ fn seek_recordings() -> [(Recording, u32, Option<u64>); 3] {
     .unwrap();
     view.push(knowledge.observe(&sim)).unwrap();
     let mut rewind_hash = None;
-    for tick in 1..=220 {
+    for tick in 1..=ticks {
         let turn = Turn {
             tick,
             inputs: (0..2)
@@ -312,7 +312,7 @@ fn seek_recordings() -> [(Recording, u32, Option<u64>); 3] {
 
 #[test]
 fn seeking_a_replay_clamps_to_its_bounds_and_resumes_the_same_recording() {
-    for (recording, start, rewind_hash) in seek_recordings() {
+    for (recording, start, rewind_hash) in seek_recordings(220) {
         let mut app = headless();
         let full = matches!(recording, Recording::Match(_));
         let id = app
@@ -373,6 +373,59 @@ fn seeking_a_replay_clamps_to_its_bounds_and_resumes_the_same_recording() {
         app.world_mut().run_schedule(FixedUpdate);
         assert_eq!(app.world().resource::<Match>().view.tick(), start + 1);
         assert_eq!(app.world().resource::<Session>().replay(), Some(&recording));
+    }
+}
+
+#[test]
+fn rewind_uses_the_nearest_checkpoint_in_a_long_replay() {
+    let progress = 8 * REPLAY_SKIP_TICKS + 20;
+    for (recording, start, _) in seek_recordings(progress) {
+        let mut session = Session::default();
+        let mut game = session.begin_replay(recording, 0.0).unwrap();
+        let mut status = SessionStatus::default();
+        let mut network = Network::default();
+        let target = start + progress - REPLAY_SKIP_TICKS;
+        let mut expected_hash = None;
+        let mut expected_frames = 0;
+        for _ in 0..progress {
+            advance(&mut game, &mut session, &mut status, &mut network, 0.0).unwrap();
+            if game.view.tick() == target {
+                expected_hash = game.local_sim().map(Sim::state_hash);
+                expected_frames = session.applied_frames;
+            }
+        }
+        let checkpoints = &session.replay_checkpoints.by_tick;
+        assert_eq!(checkpoints.len(), 6);
+        assert_eq!(
+            checkpoints.first_key_value().map(|(&tick, _)| tick),
+            Some(start + 3 * REPLAY_SKIP_TICKS)
+        );
+
+        game.toggle_replay_fog();
+        let fog_disabled = game.view.intro().fog_disabled;
+        let mut timeline = ReplayTimeline {
+            start,
+            tick: game.view.tick(),
+            end: start + progress,
+            seeking: false,
+            fog_disabled: game.can_toggle_replay_fog().then_some(fog_disabled),
+        };
+        session
+            .start_seek(&game, &mut timeline, ReplaySkip::Backward)
+            .unwrap();
+        let mut seek = session.seek.take().unwrap();
+        assert_eq!(seek.game.view.tick(), start + 7 * REPLAY_SKIP_TICKS);
+        assert_eq!(seek.game.view.intro().fog_disabled, fog_disabled);
+        let recording = session.last_replay.as_ref().unwrap();
+        while !seek
+            .advance(recording, &mut session.replay_checkpoints)
+            .unwrap()
+        {}
+        assert_eq!(seek.game.view.tick(), target);
+        assert_eq!(seek.game.local_sim().map(Sim::state_hash), expected_hash);
+        assert_eq!(seek.applied_frames, expected_frames);
+        session.archive();
+        assert_eq!(session.replay_checkpoints.by_tick.len(), 0);
     }
 }
 
