@@ -65,16 +65,35 @@ The workflow builds and publishes:
    * - ``rts-windows-x86_64-<tag>.zip``
      - ``rts.exe``, ``rts-server.exe``, and ``assets.pack``.
    * - ``rts-android-<tag>.apk``
-     - Release APK, signed with the debug key.
+     - Release APK signed with the project's persistent Android signing key.
    * - ``CHANGELOG.md`` and ``SHA256SUMS``
      - Generated release notes and checksums for every other asset.
 
 On Linux and Windows, the game opens ``assets.pack`` from the directory
-containing the executable, so keep the files together. macOS is not a
-release target. Android release builds still use the debug signing key,
-so they install for testing but cannot be uploaded to Google Play. Replace the
-signing configuration in ``android/app/build.gradle.kts`` before a store
-release.
+containing the executable, so keep the files together. macOS is outside the
+release build matrix.
+
+Android signing
+---------------
+
+Set the following repository Actions secrets before running the release
+workflow. Use an existing release keystore if its certificate matches the
+installed APKs you want to update.
+
+* ``ANDROID_RELEASE_KEYSTORE_BASE64`` holds the base64-encoded keystore.
+* ``ANDROID_RELEASE_STORE_PASSWORD`` unlocks the keystore.
+* ``ANDROID_RELEASE_KEY_ALIAS`` selects the release key.
+* ``ANDROID_RELEASE_KEY_PASSWORD`` unlocks that key.
+
+Keep a backup of the keystore and retain the same signing key for subsequent
+releases. CI signs the unsigned Gradle output, verifies the APK signature, and
+removes the temporary keystore. It uses the requested release version as
+``versionName`` and the workflow run number as the increasing ``versionCode``.
+The package ID stays ``cudzinec.rts``. Android preserves saves and replays
+when installing a higher-version APK with the same signing certificate over
+the existing app. An older APK signed with a different debug key needs a
+one-time migration to the release signer. Uninstalling removes the old app's
+private data.
 
 Versioning and changelogs
 -------------------------

@@ -95,7 +95,7 @@ jobs:
             printf '| Android | rts-android-%s.apk |\n\n' "$TAG"
             printf '## Notes\n\n'
             printf -- '- Keep assets.pack next to rts on Linux and Windows.\n'
-            printf -- '- The Android APK is a release build signed with the debug key.\n'
+            printf -- '- The Android APK uses the release signing key. Install it over an APK signed with the same key to keep saved games and replays.\n'
           } >> release-notes.md
       - uses: actions/upload-artifact@v7
         with:
@@ -216,15 +216,38 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Build the APK
         working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace assembleRelease \
             -PversionName="$VERSION" \
-            -PversionCode="${{ github.run_number }}"
-      - name: Package the Android builds
+            -PversionCode="$VERSION_CODE"
+      - name: Sign and verify the Android APK
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          cp android/app/build/outputs/apk/release/app-release.apk "rts-android-${TAG}.apk"
+          if [[ -z "$ANDROID_RELEASE_KEYSTORE_BASE64" ||
+                -z "$ANDROID_RELEASE_STORE_PASSWORD" ||
+                -z "$ANDROID_RELEASE_KEY_ALIAS" ||
+                -z "$ANDROID_RELEASE_KEY_PASSWORD" ]]; then
+            echo "::error::Configure the Android release signing secrets before publishing an APK"
+            exit 1
+          fi
+
+          keystore="$(mktemp "$RUNNER_TEMP/rts-release-keystore.XXXXXXXX")"
+          trap 'rm -f -- "$keystore"' EXIT
+          printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          apk="rts-android-${TAG}.apk"
+          "$apksigner" sign --ks "$keystore" --ks-key-alias "$ANDROID_RELEASE_KEY_ALIAS" \
+            --ks-pass env:ANDROID_RELEASE_STORE_PASSWORD --key-pass env:ANDROID_RELEASE_KEY_PASSWORD \
+            --out "$apk" android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$apksigner" verify --print-certs "$apk"
       - uses: actions/upload-artifact@v7
         with:
           name: rts-android

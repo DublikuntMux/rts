@@ -34,10 +34,10 @@ With a device connected through ``adb`` or an emulator running:
    cd android
    ./gradlew installDebug
 
-Use ``./gradlew assembleRelease`` for an optimized APK. The release build is
-signed with the debug key for now. The release workflow overrides the version
-with ``-PversionName`` and ``-PversionCode``; without them Gradle uses the
-defaults in ``app/build.gradle.kts``.
+Use ``./gradlew assembleRelease`` for an optimized unsigned APK. The release
+workflow sets the version and signs the APK for distribution. Install a later
+published APK over the current one when both use the same signing certificate.
+Android keeps the existing app data during that update. See :doc:`releasing`.
 
 How the build works
 -------------------

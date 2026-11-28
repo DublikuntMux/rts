@@ -9,6 +9,12 @@ device.
 CLI server, GUI server hosting, and tactical RTS UI
 ---------------------------------------------------
 
+**Android upgrade packaging.** The release workflow and Bash blocks parsed.
+The CI signing step signed two APK fixtures for ``cudzinec.rts`` with increasing
+version codes and verified the same certificate on both. The step rejected
+missing credentials and removed the temporary keystore. An in-place device
+upgrade and publishing with the repository's release key remain unverified.
+
 **Android activity lifetime.** Two Android crash reports captured Winit's
 ``RecreationAttempt``. Gradle manifest and resource processing and release
 Kotlin compilation passed. AAPT2 confirmed the dedicated process, single-task

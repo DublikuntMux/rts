@@ -260,6 +260,10 @@ Android activity lifetime
    Android handles known configuration changes in the live activity. A new
    activity after destruction gets a fresh process and Winit event loop.
 
+Android upgrades
+   Published APKs use a persistent signing key and increasing version codes
+   so Android can update the package in place and retain app data.
+
 Rally points and minimap orders
    Headquarters and barracks can send new units to an owner-set rally
    point. A tap that begins and ends inside the minimap image moves selected
