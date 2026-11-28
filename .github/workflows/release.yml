@@ -251,7 +251,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: rts-android
-          path: rts-android-${{ needs.prepare.outputs.tag }}.*
+          path: rts-android-${{ needs.prepare.outputs.tag }}.apk
           retention-days: 7
           if-no-files-found: error
 
