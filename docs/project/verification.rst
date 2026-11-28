@@ -18,7 +18,8 @@ frames of the transparent idle PNG.
 **Phone replay controls.** The phone menu test activates both skip buttons
 and the fog control and checks that server-view replays cannot toggle fog.
 Session tests seek forward and backward through both formats, clamp at both
-ends, preserve the perspective, and resume the original recording.
+ends, preserve the perspective, and resume the original recording. The
+player-view test also covers a recording starting at a nonzero tick.
 
 **Android upgrade packaging.** The release workflow and Bash blocks parsed.
 The CI signing step signed two APK fixtures for ``cudzinec.rts`` with increasing

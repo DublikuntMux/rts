@@ -625,8 +625,9 @@ fn phone_replays_put_play_skip_and_full_replay_fog_in_the_pause_panel() {
     status(&mut app).kind = MatchKind::Playback;
     status(&mut app).running = true;
     status(&mut app).replay = Some(ReplayTimeline {
-        tick: 90,
-        end: 500,
+        start: 60,
+        tick: 150,
+        end: 560,
         seeking: false,
         fog_disabled: Some(false),
     });

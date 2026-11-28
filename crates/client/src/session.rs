@@ -174,17 +174,18 @@ pub enum ReplaySkip {
 }
 
 impl ReplaySkip {
-    fn target(self, tick: u32, end: u32) -> u32 {
+    fn target(self, timeline: ReplayTimeline) -> u32 {
         const SKIP_TICKS: u32 = 10 * TICK_RATE;
         match self {
-            Self::Backward => tick.saturating_sub(SKIP_TICKS),
-            Self::Forward => tick.saturating_add(SKIP_TICKS).min(end),
+            Self::Backward => timeline.tick.saturating_sub(SKIP_TICKS).max(timeline.start),
+            Self::Forward => timeline.tick.saturating_add(SKIP_TICKS).min(timeline.end),
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReplayTimeline {
+    pub start: u32,
     pub tick: u32,
     pub end: u32,
     pub seeking: bool,
@@ -194,7 +195,7 @@ pub struct ReplayTimeline {
 
 impl ReplayTimeline {
     pub fn can_skip(self, direction: ReplaySkip) -> bool {
-        !self.seeking && self.tick != direction.target(self.tick, self.end)
+        !self.seeking && self.tick != direction.target(self)
     }
 }
 
@@ -481,7 +482,7 @@ impl Session {
             return Ok(());
         }
         let recording = self.last_replay.as_ref().ok_or("Replay is not loaded.")?;
-        let target = direction.target(game.view.tick(), timeline.end);
+        let target = direction.target(*timeline);
         let (game, applied_frames) = if target < game.view.tick() {
             let (mut opening, applied_frames) = opening_replay(recording)?;
             if game.can_toggle_replay_fog() && game.view.intro().fog_disabled {
@@ -498,6 +499,13 @@ impl Session {
         });
         timeline.seeking = true;
         Ok(())
+    }
+}
+
+fn replay_end_tick(recording: &Recording) -> u32 {
+    match recording {
+        Recording::Match(_) => recording.ticks(),
+        Recording::View(replay) => replay.frames.last().map_or(0, |frame| frame.tick),
     }
 }
 
@@ -1142,9 +1150,10 @@ fn handle_actions(
                         .ok_or_else(|| "There is no recorded match yet.".to_owned())
                 };
                 recording.and_then(|replay| {
-                    let end = replay.ticks();
+                    let end = replay_end_tick(&replay);
                     let game = session.begin_replay(replay, now)?;
                     let timeline = ReplayTimeline {
+                        start: game.view.tick(),
                         tick: game.view.tick(),
                         end,
                         seeking: false,
@@ -1613,7 +1622,13 @@ impl ReplaySeek {
                 break;
             }
         }
-        Ok(self.game.view.tick() == self.target)
+        match self.game.view.tick().cmp(&self.target) {
+            std::cmp::Ordering::Less => Ok(false),
+            std::cmp::Ordering::Equal => Ok(true),
+            std::cmp::Ordering::Greater => {
+                Err("The replay advanced past the requested time.".into())
+            }
+        }
     }
 }
 
@@ -1631,7 +1646,7 @@ fn advance_seek(
     };
     let result = match seek.advance(replay) {
         Ok(false) => return,
-        Ok(true) if seek.target == replay.ticks() => {
+        Ok(true) if seek.target == replay_end_tick(replay) => {
             replay_finish_message(replay, &seek.game).map(Some)
         }
         Ok(true) => Ok(None),

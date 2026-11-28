@@ -269,7 +269,7 @@ fn playback_keeps_the_original_recording_available_after_finishing_and_leaving()
     assert_eq!(session.last_replay.as_ref(), Some(&replay));
 }
 
-fn seek_recordings() -> [(Recording, Option<u64>); 2] {
+fn seek_recordings() -> [(Recording, u32, Option<u64>); 3] {
     let mut replay = Replay::new(setup()).unwrap();
     let mut sim = replay.simulation().unwrap();
     let mut knowledge = PlayerKnowledge::new(&sim, PlayerId(1));
@@ -299,15 +299,20 @@ fn seek_recordings() -> [(Recording, Option<u64>); 2] {
             rewind_hash = Some(hash);
         }
     }
+    let mut later_view = view.clone();
+    for frame in &mut later_view.frames {
+        frame.tick += 60;
+    }
     [
-        (Recording::Match(replay), rewind_hash),
-        (Recording::View(view), None),
+        (Recording::Match(replay), 0, rewind_hash),
+        (Recording::View(view), 0, None),
+        (Recording::View(later_view), 60, None),
     ]
 }
 
 #[test]
 fn seeking_a_replay_clamps_to_its_bounds_and_resumes_the_same_recording() {
-    for (recording, rewind_hash) in seek_recordings() {
+    for (recording, start, rewind_hash) in seek_recordings() {
         let mut app = headless();
         let full = matches!(recording, Recording::Match(_));
         let id = app
@@ -324,10 +329,14 @@ fn seeking_a_replay_clamps_to_its_bounds_and_resumes_the_same_recording() {
         app.world_mut()
             .write_message(SessionAction::ToggleReplayFog);
         app.update();
-        assert_eq!(
-            status(&app).replay.unwrap().fog_disabled,
-            full.then_some(true)
-        );
+        let timeline = status(&app).replay.unwrap();
+        assert_eq!(timeline.fog_disabled, full.then_some(true));
+        assert_eq!(timeline.start, start);
+        assert!(!timeline.can_skip(ReplaySkip::Backward));
+        app.world_mut()
+            .write_message(SessionAction::SkipReplay(ReplaySkip::Backward));
+        app.update();
+        assert!(!status(&app).replay.unwrap().seeking);
 
         for (direction, expected, finished) in [
             (ReplaySkip::Forward, 200, false),
@@ -346,8 +355,8 @@ fn seeking_a_replay_clamps_to_its_bounds_and_resumes_the_same_recording() {
                 }
             }
             let game = app.world().resource::<Match>();
-            assert_eq!(game.view.tick(), expected);
-            assert_eq!(status(&app).replay.unwrap().tick, expected);
+            assert_eq!(game.view.tick(), start + expected);
+            assert_eq!(status(&app).replay.unwrap().tick, start + expected);
             assert!(!status(&app).replay.unwrap().seeking);
             assert!(!status(&app).error);
             assert_eq!(status(&app).stopped, finished);
@@ -362,7 +371,7 @@ fn seeking_a_replay_clamps_to_its_bounds_and_resumes_the_same_recording() {
         }
         app.world_mut().resource_mut::<PauseMenu>().open = false;
         app.world_mut().run_schedule(FixedUpdate);
-        assert_eq!(app.world().resource::<Match>().view.tick(), 1);
+        assert_eq!(app.world().resource::<Match>().view.tick(), start + 1);
         assert_eq!(app.world().resource::<Session>().replay(), Some(&recording));
     }
 }

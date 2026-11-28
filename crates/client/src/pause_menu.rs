@@ -386,7 +386,11 @@ fn replay_progress(view: &View) -> String {
         let seconds: u32 = ticks / rts_base::TICK_RATE;
         format!("{}:{:02}", seconds / 60, seconds % 60)
     };
-    format!("{} / {}", time(replay.tick), time(replay.end))
+    format!(
+        "{} / {}",
+        time(replay.tick - replay.start),
+        time(replay.end - replay.start)
+    )
 }
 
 fn pause_button() -> impl Scene {
