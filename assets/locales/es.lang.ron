@@ -220,7 +220,7 @@
         "replay.play": "Reproducir",
         "replay.skip_backward": "−10 s",
         "replay.skip_forward": "+10 s",
-        "replay.seeking": "Buscando…",
+        "replay.seeking": "Saltando…",
         "pause.replay_msg": "Repetición en pausa.",
         "pause.solo_msg": "Partida en pausa.",
         "result.victory": "Victoria",
