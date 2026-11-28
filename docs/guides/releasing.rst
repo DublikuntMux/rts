@@ -86,14 +86,16 @@ installed APKs you want to update.
 * ``ANDROID_RELEASE_KEY_PASSWORD`` unlocks that key.
 
 Keep a backup of the keystore and retain the same signing key for subsequent
-releases. CI signs the unsigned Gradle output, verifies the APK signature, and
-removes the temporary keystore. It uses the requested release version as
+releases. The workflow checks for missing signing secrets before starting
+the platform builds. CI signs the unsigned Gradle output, verifies the APK
+signature, and removes the temporary keystore. It uses the release version as
 ``versionName`` and the workflow run number as the increasing ``versionCode``.
 The package ID stays ``cudzinec.rts``. Android preserves saves and replays
 when installing a higher-version APK with the same signing certificate over
-the existing app. An older APK signed with a different debug key needs a
-one-time migration to the release signer. Uninstalling removes the old app's
-private data.
+the existing app. Earlier CI builds used a runner-generated debug key.
+If that certificate differs from the release certificate, Android requires
+uninstalling the old app before installing the new APK. Uninstalling removes
+the old app's private saves and replays.
 
 Versioning and changelogs
 -------------------------

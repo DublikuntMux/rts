@@ -34,6 +34,21 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       previous: ${{ steps.meta.outputs.previous }}
     steps:
+      - name: Require Android signing secrets
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$ANDROID_RELEASE_KEYSTORE_BASE64" ||
+                -z "$ANDROID_RELEASE_STORE_PASSWORD" ||
+                -z "$ANDROID_RELEASE_KEY_ALIAS" ||
+                -z "$ANDROID_RELEASE_KEY_PASSWORD" ]]; then
+            echo "::error::Configure the Android release signing secrets before building a release"
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -96,6 +111,7 @@ jobs:
             printf '## Notes\n\n'
             printf -- '- Keep assets.pack next to rts on Linux and Windows.\n'
             printf -- '- The Android APK uses the release signing key. Install it over an APK signed with the same key to keep saved games and replays.\n'
+            printf -- '- Older Android APKs signed with a different CI debug key require uninstalling before installing this APK. Uninstalling deletes private saves and replays.\n'
           } >> release-notes.md
       - uses: actions/upload-artifact@v7
         with:
@@ -231,14 +247,6 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [[ -z "$ANDROID_RELEASE_KEYSTORE_BASE64" ||
-                -z "$ANDROID_RELEASE_STORE_PASSWORD" ||
-                -z "$ANDROID_RELEASE_KEY_ALIAS" ||
-                -z "$ANDROID_RELEASE_KEY_PASSWORD" ]]; then
-            echo "::error::Configure the Android release signing secrets before publishing an APK"
-            exit 1
-          fi
-
           keystore="$(mktemp "$RUNNER_TEMP/rts-release-keystore.XXXXXXXX")"
           trap 'rm -f -- "$keystore"' EXIT
           printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$keystore"
