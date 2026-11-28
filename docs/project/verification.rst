@@ -9,6 +9,12 @@ device.
 CLI server, GUI server hosting, and tactical RTS UI
 ---------------------------------------------------
 
+**Android activity lifetime.** Two Android crash reports captured Winit's
+``RecreationAttempt``. Gradle manifest and resource processing and release
+Kotlin compilation passed. AAPT2 confirmed the dedicated process, single-task
+launch mode, and configuration-change flags. T3 discovered no Android device
+for running the reported language-change sequence.
+
 **Playtest follow-up checks (2026-11-26).** All 391 workspace tests passed,
 along with formatting, strict all-target workspace Clippy, ARM64 Android
 Clippy, and the strict Sphinx build.

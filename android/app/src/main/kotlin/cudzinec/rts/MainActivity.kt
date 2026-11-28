@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -23,6 +24,13 @@ class MainActivity : GameActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
+    }
+
+    override fun onDestroy() {
+        // Winit and Bevy keep process-wide state tied to this native activity.
+        // End the dedicated game process before GameActivity waits on the old event loop.
+        Process.killProcess(Process.myPid())
+        super.onDestroy()
     }
 
     private fun hideSystemBars() {

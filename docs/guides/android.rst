@@ -83,8 +83,11 @@ The activity
 
 * Loads ``librts_android.so``.
 * Hides the system bars and restores immersive mode when focus returns.
-* Runs in sensor landscape and handles configuration changes itself, so
-  rotation and keyboard changes do not restart the game.
+* Runs in sensor landscape and handles known configuration changes in place,
+  including locale, rotation, and keyboard changes.
+* Uses one activity in a dedicated game process. If Android destroys the
+  activity, its process exits so the next launch can create a fresh native
+  event loop.
 * On Android 17 (API 37) and newer, requests the *Nearby devices* local
   network permission (``ACCESS_LOCAL_NETWORK``).
 

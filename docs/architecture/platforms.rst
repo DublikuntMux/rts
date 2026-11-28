@@ -106,6 +106,13 @@ A panic hook sees only Rust panics. Segfaults, out-of-memory kills, and Android
 ANRs leave no report; the log still shows what the game was doing. Release
 builds keep ``debug = "line-tables-only"`` so backtraces can name source lines.
 
+The Android activity runs in the package's ``:game`` process. Winit can
+create only one event loop per process, and Bevy keeps the original Android
+activity handle for that process. The activity handles known Android
+configuration changes in place and terminates its game process on destruction.
+The next launch gets a fresh event loop. Saves, settings, and replays still use
+the package's app-private storage.
+
 Pure Rust
 ---------
 
