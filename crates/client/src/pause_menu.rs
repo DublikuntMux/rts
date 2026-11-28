@@ -357,11 +357,9 @@ fn replay_panel(loc: &Localization) -> impl Scene {
             @wide_button(hide, Action::Game(SessionAction::ToggleReplayFog), Tone::Secondary)
             hide_fog
             --
-            @row(bsn_list! {
-                @wide_button(save, Action::Game(SessionAction::SaveReplay), Tone::Secondary)
-                --
-                @wide_button(leave, Action::Game(SessionAction::Leave), Tone::Danger)
-            })
+            @wide_button(save, Action::Game(SessionAction::SaveReplay), Tone::Secondary)
+            --
+            @wide_button(leave, Action::Game(SessionAction::Leave), Tone::Danger)
         },
     )
 }
