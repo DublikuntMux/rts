@@ -397,8 +397,8 @@ fn replay_progress(view: &View) -> String {
     };
     format!(
         "{} / {}",
-        time(replay.tick - replay.start),
-        time(replay.end - replay.start)
+        time(replay.tick.saturating_sub(replay.start)),
+        time(replay.end.saturating_sub(replay.start))
     )
 }
 

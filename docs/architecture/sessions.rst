@@ -35,7 +35,7 @@ Components
    * - ``SessionStatus``
      - Interface view: ``message``, ``error``, ``server``, ``asset_progress``,
        ``rooms``, ``lobby``, ``joining``, ``running``, ``stopped``, ``kind``,
-       ``result``, and ``has_replay``.
+       ``result``, ``has_replay``, and the optional ``replay`` timeline.
    * - ``Network``
      - Non-send resource holding the QUIC ``Connection`` handle and its
        smoothed RTT tracker, if any.
