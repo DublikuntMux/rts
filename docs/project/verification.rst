@@ -9,6 +9,11 @@ device.
 CLI server, GUI server hosting, and tactical RTS UI
 ---------------------------------------------------
 
+**Phone replay controls.** The phone menu test activates both skip buttons
+and the fog control and checks that server-view replays cannot toggle fog.
+Session tests seek forward and backward through both formats, clamp at both
+ends, preserve the perspective, and resume the original recording.
+
 **Android upgrade packaging.** The release workflow and Bash blocks parsed.
 The CI signing step signed two APK fixtures for ``cudzinec.rts`` with increasing
 version codes and verified the same certificate on both. The step rejected

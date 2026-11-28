@@ -14,7 +14,7 @@ use self::{
 };
 
 use crate::{
-    game::{AppState, Match},
+    game::{AppState, Match, ReplaySeeked},
     map::{UpdateZoomDetail, ZoomDetail, to_world},
     server_assets::{ServerAssets, load_image},
     session::SessionStatus,
@@ -42,7 +42,8 @@ impl Plugin for UnitsPlugin {
                     .after(UpdateZoomDetail)
                     .run_if(in_state(AppState::InGame)),
             )
-            .add_systems(OnExit(AppState::InGame), clear_units);
+            .add_systems(OnExit(AppState::InGame), clear_units)
+            .add_observer(reset_unit_motion_on_seek);
     }
 }
 
@@ -326,6 +327,10 @@ fn soldier_visibility(unit: &Unit, index: usize, detail: bool) -> Visibility {
 
 fn clear_units(mut visuals: ResMut<UnitVisuals>) {
     *visuals = UnitVisuals::default();
+}
+
+fn reset_unit_motion_on_seek(_: On<ReplaySeeked>, mut visuals: ResMut<UnitVisuals>) {
+    visuals.motion.clear();
 }
 
 const fn placement_transform(placement: Placement) -> Transform {

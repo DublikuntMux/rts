@@ -269,6 +269,104 @@ fn playback_keeps_the_original_recording_available_after_finishing_and_leaving()
     assert_eq!(session.last_replay.as_ref(), Some(&replay));
 }
 
+fn seek_recordings() -> [(Recording, Option<u64>); 2] {
+    let mut replay = Replay::new(setup()).unwrap();
+    let mut sim = replay.simulation().unwrap();
+    let mut knowledge = PlayerKnowledge::new(&sim, PlayerId(1));
+    let mut view = ViewReplay::new(
+        "Proving Grounds".into(),
+        setup().rules,
+        knowledge.intro(&sim),
+    )
+    .unwrap();
+    view.push(knowledge.observe(&sim)).unwrap();
+    let mut rewind_hash = None;
+    for tick in 1..=220 {
+        let turn = Turn {
+            tick,
+            inputs: (0..2)
+                .map(|player| PlayerInput {
+                    player: PlayerId(player),
+                    commands: Vec::new(),
+                })
+                .collect(),
+        };
+        turn.apply(&mut sim).unwrap();
+        let hash = sim.state_hash();
+        replay.push(turn, hash).unwrap();
+        view.push(knowledge.observe(&sim)).unwrap();
+        if tick == 20 {
+            rewind_hash = Some(hash);
+        }
+    }
+    [
+        (Recording::Match(replay), rewind_hash),
+        (Recording::View(view), None),
+    ]
+}
+
+#[test]
+fn seeking_a_replay_clamps_to_its_bounds_and_resumes_the_same_recording() {
+    for (recording, rewind_hash) in seek_recordings() {
+        let mut app = headless();
+        let full = matches!(recording, Recording::Match(_));
+        let id = app
+            .world_mut()
+            .resource_mut::<Library>()
+            .add(Shelf::Replays, &recording, None)
+            .unwrap()
+            .id;
+        app.world_mut()
+            .write_message(SessionAction::WatchReplay { id });
+        app.update();
+        app.update();
+        app.world_mut().resource_mut::<PauseMenu>().open = true;
+        app.world_mut()
+            .write_message(SessionAction::ToggleReplayFog);
+        app.update();
+        assert_eq!(
+            status(&app).replay.unwrap().fog_disabled,
+            full.then_some(true)
+        );
+
+        for (direction, expected, finished) in [
+            (ReplaySkip::Forward, 200, false),
+            (ReplaySkip::Forward, 220, true),
+            (ReplaySkip::Backward, 20, false),
+            (ReplaySkip::Backward, 0, false),
+        ] {
+            app.world_mut()
+                .write_message(SessionAction::SkipReplay(direction));
+            app.update();
+            assert!(status(&app).replay.unwrap().seeking);
+            for _ in 0..1000 {
+                app.world_mut().run_schedule(PreUpdate);
+                if !status(&app).replay.unwrap().seeking {
+                    break;
+                }
+            }
+            let game = app.world().resource::<Match>();
+            assert_eq!(game.view.tick(), expected);
+            assert_eq!(status(&app).replay.unwrap().tick, expected);
+            assert!(!status(&app).replay.unwrap().seeking);
+            assert!(!status(&app).error);
+            assert_eq!(status(&app).stopped, finished);
+            assert_eq!(game.view.player(), PlayerId(u8::from(!full)));
+            assert_eq!(game.view.intro().fog_disabled, full);
+            assert!(!game.accepts_orders);
+            assert_eq!(game.volleys, []);
+            assert!(game.view.units().next().is_some());
+            if expected == 20 {
+                assert_eq!(game.local_sim().map(Sim::state_hash), rewind_hash);
+            }
+        }
+        app.world_mut().resource_mut::<PauseMenu>().open = false;
+        app.world_mut().run_schedule(FixedUpdate);
+        assert_eq!(app.world().resource::<Match>().view.tick(), 1);
+        assert_eq!(app.world().resource::<Session>().replay(), Some(&recording));
+    }
+}
+
 #[test]
 fn absent_network_frame_stalls_without_consuming_input_or_changing_state() {
     let mut session = Session::default();

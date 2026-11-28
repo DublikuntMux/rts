@@ -105,20 +105,13 @@ impl HudLayout {
         }
     }
 
-    pub fn replay_toggle_bounds(&self, size: Vec2, skirmish: bool) -> Rect {
-        let top = if skirmish && self.resources_below_minimap() {
-            self.resource_bar_position().y + 42.0
-        } else if self.phone {
-            self.minimap.max.y + 8.0
-        } else {
-            12.0
-        };
+    pub fn replay_toggle_bounds(size: Vec2) -> Rect {
         let right = size.x - 12.0;
-        Rect::new((right - 190.0).max(12.0), top, right, top + 48.0)
+        Rect::new(right - 190.0, 12.0, right, 60.0)
     }
 
-    pub fn with_replay_toggle(mut self, size: Vec2, enabled: bool, skirmish: bool) -> Self {
-        self.replay_toggle = enabled.then(|| self.replay_toggle_bounds(size, skirmish));
+    pub fn with_replay_toggle(mut self, size: Vec2, enabled: bool) -> Self {
+        self.replay_toggle = (enabled && !self.phone).then(|| Self::replay_toggle_bounds(size));
         self
     }
 
@@ -157,14 +150,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn narrow_skirmish_replay_toggle_sits_below_the_resource_bar() {
-        let size = Vec2::new(320.0, 640.0);
-        let hud = HudLayout::new(size, false, None).with_replay_toggle(size, true, true);
-        let resources = hud.resource_bar_position();
-        let toggle = hud.replay_toggle_bounds(size, true);
-        assert!(resources.y > hud.minimap.max.y);
-        assert_eq!(toggle.min.y, resources.y + 42.0);
-        assert!(hud.blocks_point(toggle.center()));
+    fn only_desktop_replays_reserve_space_for_a_floating_fog_control() {
+        for (size, blocked) in [
+            (Vec2::new(320.0, 640.0), false),
+            (Vec2::new(900.0, 640.0), true),
+        ] {
+            let hud = HudLayout::new(size, false, None).with_replay_toggle(size, true);
+            assert_eq!(hud.replay_toggle.is_some(), blocked);
+        }
     }
 
     #[test]

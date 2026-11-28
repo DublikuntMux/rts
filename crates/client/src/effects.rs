@@ -54,7 +54,8 @@ impl Plugin for EffectsPlugin {
             (spawn_shots.before(SyncUnits), animate_shots)
                 .chain()
                 .run_if(in_state(AppState::InGame)),
-        );
+        )
+        .add_observer(clear_shots);
     }
 }
 
@@ -66,6 +67,15 @@ pub struct ShotEffect {
     /// Seconds of virtual time when the soldier fired.
     fired: f32,
     flight: f32,
+}
+
+#[derive(Event)]
+pub struct ClearShots;
+
+fn clear_shots(_: On<ClearShots>, mut commands: Commands, shots: Query<Entity, With<ShotEffect>>) {
+    for entity in &shots {
+        commands.entity(entity).despawn();
+    }
 }
 
 impl ShotEffect {

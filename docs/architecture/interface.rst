@@ -303,3 +303,9 @@ once. The confirmation host shares the main menu's dialog scenes and renders
 above the pause menu. Dialog content scrolls when a short window cannot fit
 all actions. Pause and command buttons stay outside the tab order. Menu
 actions use a modal tab group.
+
+On phones, the same pause button opens **Replay controls** during playback.
+The panel freezes playback while open and shows the current and total time.
+**−10 s** and **+10 s** seek within the recording. **Play** closes the panel
+and resumes. The panel offers the fog switch for full solo replays and retains
+the save and leave actions. Desktop keeps the fog switch beside the main view.

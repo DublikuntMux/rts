@@ -75,6 +75,9 @@ Actions
    * - ``WatchReplay { id }``, ``WatchLast``, ``SaveReplay``
      - Watch a library record or the last match, or add a recording to the
        replay shelf.
+   * - ``SkipReplay(direction)``, ``ToggleReplayFog``
+     - Seek ten seconds within the viewed replay or switch a full replay's
+       display perspective.
    * - ``Delete { shelf, id }``
      - Remove a save or replay record.
 
@@ -105,9 +108,9 @@ Modes
    @enduml
 
 Connection failures in the menu set ``Server::Failed`` without creating a
-stopped match. Only ``Leave``, ``Restart``, ``SaveReplay``, and ``SaveGame`` are allowed
-while a match is on screen. Other actions require ``AppState::Menu`` and no
-running match; otherwise they fail with *Leave the current match first.*
+stopped match. ``Leave``, ``Restart``, ``SaveReplay``, ``SaveGame``, and the
+two playback controls are allowed while a match is on screen. Other actions
+require ``AppState::Menu`` and no running match.
 Saving a game also requires a running, unstopped solo match. Restarting is
 solo only and preserves the setup, recording version, and difficulty.
 
@@ -125,12 +128,27 @@ Starting a match
 * ``Session::begin_replay`` accepts a recording already verified by the
   library or recorded locally, with orders disabled. A full replay starts a
   fresh local simulation viewed by player 1. A player-perspective replay
-  starts an empty view from its intro.
+  builds its view from the intro and applies the recorded opening frame.
 
 Each of them archives the old recording into ``last_replay`` and clears the
 buffers. Starting any local match, save, or replay disconnects from the
 server. Playback reads the retained last replay directly instead of cloning a
 second copy of the recording.
+
+Replay seeking
+--------------
+
+The phone controls request ten-second skips. Targets clamp to the first or
+last recorded tick. A forward skip copies the current playback state and
+advances it. Rewind rebuilds the recording from its opening. Both consume the
+same turns or view frames as normal playback. Pre-update applies batches
+within a time budget while the screen holds the previous tick.
+
+Once the seek completes, the new state replaces the displayed match.
+Selection, shot effects, and unit interpolation reset at the jump. The camera
+and pause panel stay in place, and a full replay keeps the selected fog
+perspective. Rewinding from the end clears the result so playback can resume.
+A seek to a full replay's last tick still checks its final simulation hash.
 
 The fixed-step loop
 -------------------

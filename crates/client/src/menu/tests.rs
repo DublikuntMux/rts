@@ -588,6 +588,9 @@ fn only_full_replays_spawn_a_fog_switch() {
     assert!(texts(&mut app).contains(&"Hide fog of war".to_owned()));
     app.world_mut().trigger(Activate { entity: toggle });
     settle(&mut app);
+    assert_eq!(sent(&mut app), [SessionAction::ToggleReplayFog]);
+    app.world_mut().resource_mut::<Match>().toggle_replay_fog();
+    settle(&mut app);
     assert!(app.world().resource::<Match>().view.intro().fog_disabled);
     assert!(texts(&mut app).contains(&"Show fog of war".to_owned()));
 
@@ -598,7 +601,80 @@ fn only_full_replays_spawn_a_fog_switch() {
         Display::None
     );
     app.world_mut().trigger(Activate { entity: toggle });
+    settle(&mut app);
+    assert_eq!(sent(&mut app), []);
     assert!(app.world().resource::<Match>().view.intro().fog_disabled);
+}
+
+#[test]
+fn phone_replays_put_play_skip_and_full_replay_fog_in_the_pause_panel() {
+    use crate::{
+        font::GameFont,
+        game::Match,
+        pause_menu::PauseMenuPlugin,
+        session::{ReplaySkip, ReplayTimeline},
+    };
+    use bevy::ui_widgets::Activate;
+    use rts_base::PlayerId;
+
+    let mut app = app(400);
+    app.add_plugins(PauseMenuPlugin)
+        .insert_resource(GameFont(Handle::default()));
+    let sim = setup("frontier").simulation().unwrap();
+    app.insert_resource(Match::full_replay(sim, PlayerId(0)));
+    status(&mut app).kind = MatchKind::Playback;
+    status(&mut app).running = true;
+    status(&mut app).replay = Some(ReplayTimeline {
+        tick: 90,
+        end: 500,
+        seeking: false,
+        fog_disabled: Some(false),
+    });
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::InGame);
+    settle(&mut app);
+
+    let display = |app: &mut App, label: &str| {
+        app.world_mut()
+            .query::<(&Name, &Node)>()
+            .iter(app.world())
+            .find(|(name, _)| name.as_str() == label)
+            .unwrap()
+            .1
+            .display
+    };
+    assert_eq!(display(&mut app, "Replay fog"), Display::None);
+    assert_eq!(display(&mut app, "Replay controls"), Display::None);
+    act(&mut app, Action::TogglePause);
+    assert_eq!(display(&mut app, "Replay controls"), Display::Flex);
+    assert!(texts(&mut app).contains(&"0:04 / 0:25".into()));
+    let activate = |app: &mut App, expected: &Action| {
+        let button = app
+            .world_mut()
+            .query_filtered::<(Entity, &Action, &Node), Without<InteractionDisabled>>()
+            .iter(app.world())
+            .find(|(_, action, node)| *action == expected && node.display != Display::None)
+            .unwrap()
+            .0;
+        app.world_mut().trigger(Activate { entity: button });
+        settle(app);
+    };
+    for action in [
+        SessionAction::SkipReplay(ReplaySkip::Backward),
+        SessionAction::SkipReplay(ReplaySkip::Forward),
+        SessionAction::ToggleReplayFog,
+    ] {
+        activate(&mut app, &Action::Game(action.clone()));
+        assert_eq!(sent(&mut app), [action]);
+    }
+    status(&mut app).replay.as_mut().unwrap().fog_disabled = None;
+    settle(&mut app);
+    act(&mut app, Action::Game(SessionAction::ToggleReplayFog));
+    assert_eq!(sent(&mut app), []);
+    act(&mut app, Action::Resume);
+    assert_eq!(display(&mut app, "Replay controls"), Display::None);
+    assert!(!app.world().resource::<PauseMenu>().open);
 }
 
 #[test]

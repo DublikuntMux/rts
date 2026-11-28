@@ -25,12 +25,16 @@ pub enum AppState {
     InGame,
 }
 
+/// A replay jumped to a different tick and presentation state must be reset.
+#[derive(Event)]
+pub struct ReplaySeeked;
+
 /// The running match as this client knows it.
 ///
 /// Everything the interface draws comes from [`Match::view`], the local player's fog-filtered
 /// knowledge. Local matches also hold the authoritative simulation in [`LocalAuthority`]; online
 /// matches never see it.
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 pub struct Match {
     pub view: PlayerView,
     local: Option<LocalAuthority>,
@@ -45,12 +49,14 @@ pub struct Match {
 }
 
 /// The other display perspective for a full replay. Both views follow every replay tick.
+#[derive(Clone)]
 struct ReplayPerspective {
     other: PlayerView,
     open_knowledge: PlayerKnowledge,
 }
 
 /// The authoritative simulation of a local match and what each player knows of it.
+#[derive(Clone)]
 pub struct LocalAuthority {
     pub sim: Sim,
     /// The local player's knowledge; it produces [`Match::view`]'s frames.
@@ -60,6 +66,7 @@ pub struct LocalAuthority {
 }
 
 /// A computer opponent and the view it plays from.
+#[derive(Clone)]
 pub struct Seat {
     pub knowledge: PlayerKnowledge,
     pub view: PlayerView,

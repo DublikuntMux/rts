@@ -11,18 +11,18 @@ use bevy::{
 };
 
 use crate::{
-    effects::ShotEffect,
     font::GameFont,
     game::{AppState, Match},
-    hud::{HudLayout, PhoneHud, Targeting},
+    hud::{HudLayout, PhoneHud, Targeting, phone_layout},
     locale::Localization,
     menu::{
         Action, DialogHost, Menu, MenuActions, View,
         widgets::{
-            INK, INK_MUTED, ShowIf, Tone, bound_text, button_look, dialog_with_title, wide_button,
+            INK, INK_MUTED, ShowIf, Tone, bound_text, button_look, dialog_with_title, row,
+            wide_button,
         },
     },
-    session::{MatchKind, MatchResult, SessionAction, SessionStatus},
+    session::{MatchKind, MatchResult, ReplaySkip, SessionAction, SessionStatus},
 };
 
 /// Logical pixel bounds before interface scaling. Only this rectangle excludes world input.
@@ -108,21 +108,18 @@ fn spawn_replay_fog(mut commands: Commands, game: Option<Res<Match>>, font: Opti
 
 fn toggle_replay_fog(
     _: On<Activate>,
-    mut commands: Commands,
-    mut game: ResMut<Match>,
+    mut actions: MessageWriter<SessionAction>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    scale: Res<UiScale>,
     menu: Res<Menu>,
     pause: Res<PauseMenu>,
     phone: Option<Res<PhoneHud>>,
-    shots: Query<Entity, With<ShotEffect>>,
 ) {
-    if game.can_toggle_replay_fog()
+    if !phone_layout(window.size() / scale.0)
         && !world_input_blocked(Some(&pause), Some(&menu))
         && phone.as_deref().is_none_or(|phone| phone.panel.is_none())
     {
-        game.toggle_replay_fog();
-        for entity in &shots {
-            commands.entity(entity).despawn();
-        }
+        actions.write(SessionAction::ToggleReplayFog);
     }
 }
 
@@ -149,9 +146,9 @@ fn update_replay_fog(
         return;
     };
     let size = window.size() / scale.0;
-    let bounds =
-        HudLayout::new(size, false, None).replay_toggle_bounds(size, game.view.is_skirmish());
-    let visible = !world_input_blocked(Some(&pause), Some(&menu))
+    let bounds = HudLayout::replay_toggle_bounds(size);
+    let visible = !phone_layout(size)
+        && !world_input_blocked(Some(&pause), Some(&menu))
         && phone.as_deref().is_none_or(|phone| phone.panel.is_none());
     let key = if game.view.intro().fog_disabled {
         "replay.show_fog"
@@ -201,25 +198,40 @@ fn pause_on_escape(
             *targeting = Targeting::None;
             return;
         }
-        if menu.dialog.take().is_none() && status.result.is_none() {
+        if menu.dialog.take().is_none() && status.can_toggle_pause() {
             pause.open = !pause.open;
         }
     }
 }
 
-#[derive(Component, Clone, Default)]
-struct PausePanel;
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum PausePanel {
+    Match,
+    Replay,
+}
 
 fn show_pause_menu(
     pause: Res<PauseMenu>,
+    status: Res<SessionStatus>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    scale: Res<UiScale>,
     mut focus: ResMut<InputFocus>,
-    mut panels: Query<&mut Node, With<PausePanel>>,
+    mut panels: Query<(&mut Node, &PausePanel)>,
 ) {
     if pause.is_changed() && !pause.open {
         focus.clear();
     }
-    for mut node in &mut panels {
-        node.display = if pause.open {
+    let panel = if status.replay.is_some()
+        && windows
+            .single()
+            .is_ok_and(|window| phone_layout(window.size() / scale.0))
+    {
+        PausePanel::Replay
+    } else {
+        PausePanel::Match
+    };
+    for (mut node, kind) in &mut panels {
+        node.display = if pause.open && *kind == panel {
             Display::Flex
         } else {
             Display::None
@@ -232,6 +244,8 @@ fn spawn_pause_menu(mut commands: Commands, loc: Res<Localization>) {
 }
 
 fn pause_menu(loc: &Localization) -> impl Scene {
+    let match_panel = PausePanel::Match;
+    let replay_panel_kind = PausePanel::Replay;
     let resumable = ShowIf(|view| view.status.result.is_none());
     let can_leave = resumable.clone();
     let completed = ShowIf(|view| view.status.result.is_some());
@@ -284,7 +298,13 @@ fn pause_menu(loc: &Localization) -> impl Scene {
                 @wide_button(main_menu_label, Action::Game(SessionAction::Leave), Tone::Secondary)
                 completed
             })
-            PausePanel
+            match_panel
+            GlobalZIndex(10)
+            Node { display: Display::None }
+            --
+            @replay_panel(loc)
+            Name::new("Replay controls")
+            replay_panel_kind
             GlobalZIndex(10)
             Node { display: Display::None }
             --
@@ -300,6 +320,73 @@ fn pause_menu(loc: &Localization) -> impl Scene {
             }
         ]
     }
+}
+
+fn replay_panel(loc: &Localization) -> impl Scene {
+    let playable = ShowIf(|view| !view.status.stopped && view.status.result.is_none());
+    let show_fog =
+        ShowIf(|view| view.status.replay.and_then(|replay| replay.fog_disabled) == Some(true));
+    let hide_fog =
+        ShowIf(|view| view.status.replay.and_then(|replay| replay.fog_disabled) == Some(false));
+    let play = loc.t("replay.play").to_owned();
+    let backward = loc.t("replay.skip_backward").to_owned();
+    let forward = loc.t("replay.skip_forward").to_owned();
+    let show = loc.t("replay.show_fog").to_owned();
+    let hide = loc.t("replay.hide_fog").to_owned();
+    let save = loc.t("pause.save_replay").to_owned();
+    let leave = loc.t("pause.leave").to_owned();
+    dialog_with_title(
+        bound_text(replay_title, 22.0, INK),
+        bsn_list! {
+            @bound_text(replay_progress, 16.0, INK)
+            --
+            @bound_text(session_message, 13.0, INK_MUTED)
+            --
+            @row(bsn_list! {
+                @wide_button(backward, Action::Game(SessionAction::SkipReplay(ReplaySkip::Backward)), Tone::Secondary)
+                --
+                @wide_button(forward, Action::Game(SessionAction::SkipReplay(ReplaySkip::Forward)), Tone::Secondary)
+            })
+            --
+            @wide_button(play, Action::Resume, Tone::Primary)
+            playable
+            --
+            @wide_button(show, Action::Game(SessionAction::ToggleReplayFog), Tone::Secondary)
+            show_fog
+            --
+            @wide_button(hide, Action::Game(SessionAction::ToggleReplayFog), Tone::Secondary)
+            hide_fog
+            --
+            @row(bsn_list! {
+                @wide_button(save, Action::Game(SessionAction::SaveReplay), Tone::Secondary)
+                --
+                @wide_button(leave, Action::Game(SessionAction::Leave), Tone::Danger)
+            })
+        },
+    )
+}
+
+fn replay_title(view: &View) -> String {
+    view.loc
+        .t(view
+            .status
+            .result
+            .map_or("replay.controls", MatchResult::title_key))
+        .to_owned()
+}
+
+fn replay_progress(view: &View) -> String {
+    let Some(replay) = view.status.replay else {
+        return String::new();
+    };
+    if replay.seeking {
+        return view.loc.t("replay.seeking").to_owned();
+    }
+    let time = |ticks| {
+        let seconds: u32 = ticks / rts_base::TICK_RATE;
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    };
+    format!("{} / {}", time(replay.tick), time(replay.end))
 }
 
 fn pause_button() -> impl Scene {

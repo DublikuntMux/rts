@@ -17,10 +17,10 @@ use std::{
     time::Duration,
 };
 
-use bevy::prelude::*;
+use bevy::{platform::time::Instant, prelude::*};
 use rts_ai::Difficulty;
 use rts_assets::LocaleData;
-use rts_base::{Command, MatchOutcome, PlayerId, PlayerView, Sim, ViewFrame, ViewIntro};
+use rts_base::{Command, MatchOutcome, PlayerId, PlayerView, Sim, TICK_RATE, ViewFrame, ViewIntro};
 use rts_net::{
     ClientMessage, INPUT_DELAY_TICKS, LobbySetup, LobbySlot, MAX_SERVER_MESSAGE_BYTES, MatchSetup,
     PROTOCOL_VERSION, PlayerInput, Recording, Replay, RoomInfo, ServerMessage, Turn, ViewReplay,
@@ -37,7 +37,8 @@ use rts_net::{
 };
 
 use crate::{
-    game::{AppState, MapCatalog, Match, Seat},
+    effects::ClearShots,
+    game::{AppState, MapCatalog, Match, ReplaySeeked, Seat},
     input::Selection,
     library::{Library, Shelf},
     locale::Localization,
@@ -84,6 +85,10 @@ pub enum SessionAction {
     },
     /// Watches the most recent match, saved or not.
     WatchLast,
+    /// Skip ahead or back ten seconds in the current recording.
+    SkipReplay(ReplaySkip),
+    /// Switch between the recorded and open view of a full replay.
+    ToggleReplayFog,
     /// Adds the most recent match to the replay library.
     SaveReplay,
     Delete {
@@ -163,6 +168,37 @@ pub enum MatchKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplaySkip {
+    Backward,
+    Forward,
+}
+
+impl ReplaySkip {
+    fn target(self, tick: u32, end: u32) -> u32 {
+        const SKIP_TICKS: u32 = 10 * TICK_RATE;
+        match self {
+            Self::Backward => tick.saturating_sub(SKIP_TICKS),
+            Self::Forward => tick.saturating_add(SKIP_TICKS).min(end),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplayTimeline {
+    pub tick: u32,
+    pub end: u32,
+    pub seeking: bool,
+    /// Full replays can switch between two synchronized views.
+    pub fog_disabled: Option<bool>,
+}
+
+impl ReplayTimeline {
+    pub fn can_skip(self, direction: ReplaySkip) -> bool {
+        !self.seeking && self.tick != direction.target(self.tick, self.end)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MatchResult {
     Victory,
     Defeat,
@@ -218,6 +254,7 @@ pub struct SessionStatus {
     pub stopped: bool,
     pub kind: MatchKind,
     pub result: Option<MatchResult>,
+    pub replay: Option<ReplayTimeline>,
     /// A recorded match exists: the current one or the last one played.
     pub has_replay: bool,
 }
@@ -250,12 +287,17 @@ impl SessionStatus {
         self.running && matches!(self.kind, MatchKind::Solo)
     }
 
+    pub fn can_toggle_pause(&self) -> bool {
+        self.result.is_none() && !self.replay.is_some_and(|replay| replay.seeking)
+    }
+
     /// Clears the match view after leaving it.
     const fn leave_match(&mut self) {
         self.running = false;
         self.stopped = false;
         self.kind = MatchKind::Solo;
         self.result = None;
+        self.replay = None;
     }
 
     fn start_match(&mut self, kind: MatchKind, message: &str) {
@@ -263,6 +305,7 @@ impl SessionStatus {
         self.stopped = false;
         self.kind = kind;
         self.result = None;
+        self.replay = None;
         self.has_replay = true;
         self.info(message);
     }
@@ -301,9 +344,16 @@ pub struct Session {
     submitted_tick: u32,
     recording: Option<Recording>,
     last_replay: Option<Recording>,
+    seek: Option<ReplaySeek>,
     last_step: f64,
     /// The solo opponent's difficulty, kept by restarts and saved games.
     pub difficulty: Difficulty,
+}
+
+struct ReplaySeek {
+    game: Match,
+    target: u32,
+    applied_frames: usize,
 }
 
 impl Session {
@@ -329,6 +379,7 @@ impl Session {
         self.submitted_tick = 0;
         self.received_tick = None;
         self.applied_frames = 0;
+        self.seek = None;
     }
 
     /// Starts a solo match on `setup`, played by the local player against computer opponents.
@@ -411,25 +462,69 @@ impl Session {
 
     /// Watches a recording that is known to be valid: recorded here or verified by the library.
     fn begin_replay(&mut self, replay: Recording, now: f64) -> Result<Match, String> {
-        let game = match &replay {
-            Recording::Match(replay) => Match::full_replay(
+        let (game, applied_frames) = opening_replay(&replay)?;
+        self.archive();
+        self.last_replay = Some(replay);
+        self.applied_frames = applied_frames;
+        self.mode = Mode::Playback;
+        self.last_step = now;
+        Ok(game)
+    }
+
+    fn start_seek(
+        &mut self,
+        game: &Match,
+        timeline: &mut ReplayTimeline,
+        direction: ReplaySkip,
+    ) -> Result<(), String> {
+        if !timeline.can_skip(direction) {
+            return Ok(());
+        }
+        let recording = self.last_replay.as_ref().ok_or("Replay is not loaded.")?;
+        let target = direction.target(game.view.tick(), timeline.end);
+        let (game, applied_frames) = if target < game.view.tick() {
+            let (mut opening, applied_frames) = opening_replay(recording)?;
+            if game.can_toggle_replay_fog() && game.view.intro().fog_disabled {
+                opening.toggle_replay_fog();
+            }
+            (opening, applied_frames)
+        } else {
+            (game.clone(), self.applied_frames)
+        };
+        self.seek = Some(ReplaySeek {
+            game,
+            target,
+            applied_frames,
+        });
+        timeline.seeking = true;
+        Ok(())
+    }
+}
+
+fn opening_replay(recording: &Recording) -> Result<(Match, usize), String> {
+    match recording {
+        Recording::Match(replay) => Ok((
+            Match::full_replay(
                 replay
                     .simulation()
                     .map_err(|error| format!("Cannot load replay map: {error}"))?,
                 PlayerId(0),
             ),
-            Recording::View(replay) => Match::online(
-                replay
-                    .view()
-                    .map_err(|error| format!("Cannot load replay: {error}"))?,
-                false,
-            ),
-        };
-        self.archive();
-        self.last_replay = Some(replay);
-        self.mode = Mode::Playback;
-        self.last_step = now;
-        Ok(game)
+            0,
+        )),
+        Recording::View(replay) => {
+            let mut view = replay
+                .view()
+                .map_err(|error| format!("Cannot load replay: {error}"))?;
+            if let Some(frame) = replay.frames.first() {
+                view.apply(frame.clone())
+                    .map_err(|error| format!("Invalid replay: {error}"))?;
+            }
+            Ok((
+                Match::online(view, false),
+                usize::from(!replay.frames.is_empty()),
+            ))
+        }
     }
 }
 
@@ -800,6 +895,7 @@ impl Plugin for SessionPlugin {
             .insert_non_send(Network::default())
             .add_message::<SessionAction>()
             .add_systems(PreUpdate, poll_network)
+            .add_systems(PreUpdate, advance_seek.run_if(in_state(AppState::InGame)))
             .add_systems(Update, handle_actions.in_set(SessionActions))
             .add_systems(
                 FixedUpdate,
@@ -815,7 +911,12 @@ impl SessionAction {
     const fn allowed_in_match(&self) -> bool {
         matches!(
             self,
-            Self::Leave | Self::Restart | Self::SaveReplay | Self::SaveGame
+            Self::Leave
+                | Self::Restart
+                | Self::SaveReplay
+                | Self::SaveGame
+                | Self::SkipReplay(_)
+                | Self::ToggleReplayFog
         )
     }
 }
@@ -837,6 +938,7 @@ fn handle_actions(
     mut next: ResMut<NextState<AppState>>,
     time: Res<Time>,
     state: Res<State<AppState>>,
+    mut current: Option<ResMut<Match>>,
 ) {
     for action in actions.read() {
         if (*state.get() != AppState::Menu || status.running) && !action.allowed_in_match() {
@@ -1030,36 +1132,56 @@ fn handle_actions(
                 status.has_replay = session.replay().is_some();
                 Ok(())
             }
-            SessionAction::WatchReplay { id } => {
-                library.load(Shelf::Replays, id).and_then(|replay| {
-                    let game = session.begin_replay(replay, now);
+            SessionAction::WatchReplay { .. } | SessionAction::WatchLast => {
+                let recording = if let SessionAction::WatchReplay { id } = action {
+                    library.load(Shelf::Replays, id)
+                } else {
+                    session
+                        .replay()
+                        .cloned()
+                        .ok_or_else(|| "There is no recorded match yet.".to_owned())
+                };
+                recording.and_then(|replay| {
+                    let end = replay.ticks();
+                    let game = session.begin_replay(replay, now)?;
+                    let timeline = ReplayTimeline {
+                        tick: game.view.tick(),
+                        end,
+                        seeking: false,
+                        fog_disabled: game.can_toggle_replay_fog().then_some(false),
+                    };
                     play(
-                        game,
+                        Ok(game),
                         MatchKind::Playback,
                         "Orders are disabled while watching.",
                         &mut status,
                         &mut network,
                         &mut server_assets,
                         &mut loc,
-                    )
+                    )?;
+                    status.replay = Some(timeline);
+                    Ok(())
                 })
             }
-            SessionAction::WatchLast => session
-                .replay()
-                .cloned()
-                .ok_or_else(|| "There is no recorded match yet.".to_owned())
-                .and_then(|replay| {
-                    let game = session.begin_replay(replay, now);
-                    play(
-                        game,
-                        MatchKind::Playback,
-                        "Orders are disabled while watching.",
-                        &mut status,
-                        &mut network,
-                        &mut server_assets,
-                        &mut loc,
-                    )
-                }),
+            SessionAction::SkipReplay(direction) => {
+                if let (Some(game), Some(timeline)) = (current.as_deref(), status.replay.as_mut()) {
+                    session.start_seek(game, timeline, *direction)
+                } else {
+                    Ok(())
+                }
+            }
+            SessionAction::ToggleReplayFog => {
+                if let (Some(game), Some(timeline)) =
+                    (current.as_deref_mut(), status.replay.as_mut())
+                    && !timeline.seeking
+                    && game.can_toggle_replay_fog()
+                {
+                    game.toggle_replay_fog();
+                    timeline.fog_disabled = Some(game.view.intro().fog_disabled);
+                    commands.trigger(ClearShots);
+                }
+                Ok(())
+            }
             SessionAction::SaveReplay => session
                 .replay()
                 .ok_or_else(|| "There is no recorded match yet.".to_owned())
@@ -1340,7 +1462,9 @@ fn advance_session(
     mut pause: ResMut<PauseMenu>,
     menu: Option<Res<Menu>>,
 ) {
-    if session.mode != Mode::Online && world_input_blocked(Some(&pause), menu.as_deref()) {
+    if session.seek.is_some()
+        || (session.mode != Mode::Online && world_input_blocked(Some(&pause), menu.as_deref()))
+    {
         return;
     }
     if let Err(reason) = advance_buffered(
@@ -1427,21 +1551,125 @@ fn local_turn(
 }
 
 /// Applies a full turn to the local simulation and refreshes every view.
-fn apply_local(game: &mut Match, turn: &Turn) -> Result<u64, String> {
+fn apply_local(game: &mut Match, turn: &Turn) -> Result<(), String> {
     let local = game
         .local_mut()
         .ok_or("The match has no local simulation.")?;
     turn.apply(&mut local.sim)
         .map_err(|error| format!("Cannot advance match: {error}"))?;
-    let hash = local.sim.state_hash();
     game.observe_local();
-    Ok(hash)
+    Ok(())
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "advancing solo, online, and playback modes stays clearest in one dispatch"
-)]
+/// Applies the next recorded turn or frame. A full replay's two perspectives advance together.
+fn apply_replay_step(
+    replay: &Recording,
+    game: &mut Match,
+    applied_frames: &mut usize,
+) -> Result<bool, String> {
+    match replay {
+        Recording::Match(replay) => {
+            let Some(turn) = replay.turns.get(game.view.tick() as usize) else {
+                return Ok(false);
+            };
+            apply_local(game, turn)?;
+        }
+        Recording::View(replay) => {
+            let Some(frame) = replay.frames.get(*applied_frames) else {
+                return Ok(false);
+            };
+            game.view
+                .apply(frame.clone())
+                .map_err(|error| format!("Invalid replay: {error}"))?;
+            game.record_volleys();
+            *applied_frames += 1;
+        }
+    }
+    Ok(true)
+}
+
+fn replay_finish_message(replay: &Recording, game: &Match) -> Result<&'static str, String> {
+    match replay {
+        Recording::Match(replay) => {
+            if game.local_sim().map(Sim::state_hash) != Some(replay.final_hash) {
+                return Err("Replay ended with a different match state.".into());
+            }
+            Ok("Replay finished and verified.")
+        }
+        Recording::View(_) => Ok("Replay finished."),
+    }
+}
+
+impl ReplaySeek {
+    /// Rebuild a recording prefix in slices so even a long rewind leaves the UI responsive.
+    fn advance(&mut self, replay: &Recording) -> Result<bool, String> {
+        let start = Instant::now();
+        while self.game.view.tick() < self.target {
+            if !apply_replay_step(replay, &mut self.game, &mut self.applied_frames)? {
+                return Err("The replay ended before the requested time.".into());
+            }
+            self.game.volleys.clear();
+            if start.elapsed() >= Duration::from_millis(4) {
+                break;
+            }
+        }
+        Ok(self.game.view.tick() == self.target)
+    }
+}
+
+fn advance_seek(
+    mut commands: Commands,
+    mut game: ResMut<Match>,
+    mut selection: ResMut<Selection>,
+    mut session: ResMut<Session>,
+    mut status: ResMut<SessionStatus>,
+    time: Res<Time>,
+) {
+    let session = &mut *session;
+    let (Some(seek), Some(replay)) = (&mut session.seek, &session.last_replay) else {
+        return;
+    };
+    let result = match seek.advance(replay) {
+        Ok(false) => return,
+        Ok(true) if seek.target == replay.ticks() => {
+            replay_finish_message(replay, &seek.game).map(Some)
+        }
+        Ok(true) => Ok(None),
+        Err(error) => Err(error),
+    };
+    let finish_message = match result {
+        Ok(message) => message,
+        Err(error) => {
+            session.seek = None;
+            if let Some(timeline) = &mut status.replay {
+                timeline.seeking = false;
+            }
+            status.fail(error);
+            return;
+        }
+    };
+    let mut seek = session.seek.take().expect("a seek completed");
+    seek.game.volleys.clear();
+    *game = seek.game;
+    selection.units.clear();
+    commands.trigger(ClearShots);
+    commands.trigger(ReplaySeeked);
+    session.applied_frames = seek.applied_frames;
+    session.last_step = time.elapsed_secs_f64();
+    if let Some(timeline) = &mut status.replay {
+        timeline.tick = game.view.tick();
+        timeline.seeking = false;
+    }
+    if let Some(message) = finish_message {
+        finish_playback(session, &mut status, &game, message);
+    } else {
+        session.mode = Mode::Playback;
+        status.stopped = false;
+        status.result = None;
+        status.info("Orders are disabled while watching.");
+    }
+}
+
 fn advance(
     game: &mut Match,
     session: &mut Session,
@@ -1457,7 +1685,11 @@ fn advance(
                 .checked_add(1)
                 .ok_or("Match tick limit reached.")?;
             let turn = local_turn(game, &mut session.local_frames, next_tick)?;
-            let hash = apply_local(game, &turn)?;
+            apply_local(game, &turn)?;
+            let hash = game
+                .local_sim()
+                .expect("the applied simulation")
+                .state_hash();
             if let Some(Recording::Match(recording)) = &mut session.recording {
                 recording
                     .push(turn, hash)
@@ -1518,34 +1750,21 @@ fn advance(
                 status.info(format!("You are player {}.", game.local_player.0 + 1));
             }
         }
-        Mode::Playback => match session
-            .last_replay
-            .as_ref()
-            .ok_or("Replay is not loaded.")?
-        {
-            Recording::Match(replay) => {
-                let tick = game.view.tick();
-                let Some(turn) = replay.turns.get(tick as usize).cloned() else {
-                    if game.local_sim().map(Sim::state_hash) != Some(replay.final_hash) {
-                        return Err("Replay ended with a different match state.".into());
-                    }
-                    finish_playback(session, status, game, "Replay finished and verified.");
-                    return Ok(());
-                };
-                apply_local(game, &turn)?;
+        Mode::Playback => {
+            let replay = session
+                .last_replay
+                .as_ref()
+                .ok_or("Replay is not loaded.")?;
+            if apply_replay_step(replay, game, &mut session.applied_frames)? {
+                if let Some(timeline) = &mut status.replay {
+                    timeline.tick = game.view.tick();
+                }
+            } else {
+                let message = replay_finish_message(replay, game)?;
+                finish_playback(session, status, game, message);
+                return Ok(());
             }
-            Recording::View(replay) => {
-                let Some(frame) = replay.frames.get(session.applied_frames).cloned() else {
-                    finish_playback(session, status, game, "Replay finished.");
-                    return Ok(());
-                };
-                game.view
-                    .apply(frame)
-                    .map_err(|error| format!("Invalid replay: {error}"))?;
-                game.record_volleys();
-                session.applied_frames += 1;
-            }
-        },
+        }
         Mode::Idle | Mode::Stopped => return Ok(()),
     }
     session.last_step = now;

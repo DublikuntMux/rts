@@ -41,10 +41,14 @@ pause menu shows the playback status and pauses the replay while open. Order
 buttons stay disabled. At the end, the status reads *Replay finished and
 verified.* Choose **Leave** in the pause menu to return at once.
 
-A full solo replay has **Hide fog of war** and **Show fog of war** on the
-right side of the screen. Switching keeps playback on the current tick.
-Online replays display the terrain and units the server included in the
-recording.
+On a phone, tap the pause button to open **Replay controls**. Use **−10 s**
+or **+10 s** to move within the recording, then **Play** to resume. The panel
+shows the current and total time. Rewind is available after playback ends.
+
+In a full solo replay, use **Hide fog of war** or **Show fog of war** in the
+phone panel or on the right side of the desktop screen. Switching keeps the
+current tick. Online replays display the terrain and units the server
+included in the recording.
 
 Storage
 --------

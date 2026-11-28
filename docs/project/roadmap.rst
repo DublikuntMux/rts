@@ -275,6 +275,10 @@ Fog controls for full replays
    an unobscured view of the same tick. Online replays retain the server's
    recorded perspective.
 
+Phone replay controls
+   The pause button opens a replay panel with elapsed time, ten-second skips
+   in both directions, playback, and the fog switch for full replays.
+
 Upcoming
 --------
 

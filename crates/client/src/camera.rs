@@ -247,7 +247,6 @@ fn control_camera(
     .with_replay_toggle(
         logical_size,
         game.as_deref().is_some_and(Match::can_toggle_replay_fog),
-        game.as_deref().is_some_and(|game| game.view.is_skirmish()),
     );
     let blocked =
         world_input_blocked(pause.as_deref(), menu.as_deref()) || (hud.phone && panel.is_some());

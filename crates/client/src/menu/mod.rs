@@ -532,7 +532,13 @@ impl Action {
             Self::StartMatch => status.lobby.as_ref().is_some_and(Lobby::can_start),
             Self::Game(SessionAction::SaveGame) => status.can_save_game(),
             Self::Game(SessionAction::Restart) => status.can_restart(),
-            Self::Resume | Self::TogglePause => status.result.is_none(),
+            Self::Game(SessionAction::SkipReplay(direction)) => status
+                .replay
+                .is_some_and(|replay| replay.can_skip(*direction)),
+            Self::Game(SessionAction::ToggleReplayFog) => status
+                .replay
+                .is_some_and(|replay| !replay.seeking && replay.fog_disabled.is_some()),
+            Self::Resume | Self::TogglePause => status.can_toggle_pause(),
             Self::ExportCrash | Self::DiscardCrash => view.crash.pending().is_some(),
             _ => true,
         }

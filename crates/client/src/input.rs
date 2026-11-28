@@ -234,11 +234,7 @@ impl ScreenView {
     ) -> Self {
         let logical_size = size / ui_scale;
         let hud = HudLayout::new(logical_size, !selection.units.is_empty(), panel)
-            .with_replay_toggle(
-                logical_size,
-                game.can_toggle_replay_fog(),
-                game.view.is_skirmish(),
-            );
+            .with_replay_toggle(logical_size, game.can_toggle_replay_fog());
         Self {
             center: transform.translation.truncate(),
             scale: projection.scale,
@@ -1019,9 +1015,7 @@ mod tests {
             .single(app.world())
             .unwrap()
             .size();
-        let control = HudLayout::new(size, true, None)
-            .replay_toggle_bounds(size, true)
-            .center();
+        let control = HudLayout::replay_toggle_bounds(size).center();
         click(&mut app, control);
         assert_eq!(
             app.world().resource::<Selection>().units,
