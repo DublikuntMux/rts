@@ -676,6 +676,17 @@ fn phone_replays_put_play_skip_and_full_replay_fog_in_the_pause_panel() {
     act(&mut app, Action::Resume);
     assert_eq!(display(&mut app, "Replay controls"), Display::None);
     assert!(!app.world().resource::<PauseMenu>().open);
+
+    status(&mut app).stopped = true;
+    status(&mut app).result = Some(crate::session::MatchResult::Victory);
+    settle(&mut app);
+    activate(&mut app, &Action::TogglePause);
+    assert_eq!(display(&mut app, "Replay controls"), Display::Flex);
+    assert_eq!(display(&mut app, "Play"), Display::None);
+    assert_eq!(display(&mut app, "Close"), Display::Flex);
+    activate(&mut app, &Action::Resume);
+    assert_eq!(display(&mut app, "Replay controls"), Display::None);
+    assert!(status(&mut app).stopped);
 }
 
 #[test]

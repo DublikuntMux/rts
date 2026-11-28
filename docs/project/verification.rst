@@ -21,6 +21,8 @@ and the fog control and checks that server-view replays cannot toggle fog.
 Session tests seek forward and backward through both formats, clamp at both
 ends, preserve the perspective, and resume the original recording. The
 player-view test also covers a recording starting at a nonzero tick.
+Closing the controls after a replay outcome keeps them closed and leaves
+the final tick on screen.
 The checkpoint test runs both formats past the cache limit, verifies that
 rewind starts at the nearest retained tick, and checks the rebuilt state.
 

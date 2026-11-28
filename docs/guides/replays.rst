@@ -44,6 +44,8 @@ verified.* Choose **Leave** in the pause menu to return at once.
 On a phone, tap the pause button to open **Replay controls**. Use **−10 s**
 or **+10 s** to move within the recording, then **Play** to resume. The panel
 shows the current and total time. Rewind is available after playback ends.
+Choose **Close** after playback finishes to inspect the final position.
+Open the panel again to rewind, save, or leave the replay.
 
 In a full solo replay, use **Hide fog of war** or **Show fog of war** in the
 phone panel or on the right side of the desktop screen. Switching keeps the

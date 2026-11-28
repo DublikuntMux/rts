@@ -206,6 +206,14 @@ fn skirmish_save_resume_result_restart_and_playback_use_the_same_setup() {
     }
     assert_eq!(status(&app).result, Some(MatchResult::Victory));
     assert!(status(&app).stopped);
+    assert!(app.world().resource::<PauseMenu>().open);
+    app.world_mut().resource_mut::<PauseMenu>().open = false;
+    for _ in 0..3 {
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+    assert!(!app.world().resource::<PauseMenu>().open);
+    assert_eq!(status(&app).result, Some(MatchResult::Victory));
+    assert!(status(&app).stopped);
     assert_eq!(
         app.world()
             .resource::<Match>()

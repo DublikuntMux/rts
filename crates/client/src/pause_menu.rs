@@ -247,6 +247,8 @@ fn pause_menu(loc: &Localization) -> impl Scene {
     let match_panel = PausePanel::Match;
     let replay_panel_kind = PausePanel::Replay;
     let resumable = ShowIf(|view| view.status.result.is_none());
+    let finished_replay =
+        ShowIf(|view| view.status.replay.is_some() && view.status.result.is_some());
     let can_leave = resumable.clone();
     let completed = ShowIf(|view| view.status.result.is_some());
     let solo = ShowIf(|view| view.status.can_save_game());
@@ -254,6 +256,7 @@ fn pause_menu(loc: &Localization) -> impl Scene {
     let play_again = ShowIf(|view| view.status.can_restart() && view.status.result.is_some());
     let dialog_shown = ShowIf(|view| view.menu.dialog.is_some());
     let resume_label = loc.t("pause.resume").to_owned();
+    let close_label = loc.t("hud.phone_close").to_owned();
     let restart_label = loc.t("pause.restart").to_owned();
     let play_again_label = loc.t("pause.play_again").to_owned();
     let save_game_label = loc.t("pause.save_game").to_owned();
@@ -280,6 +283,9 @@ fn pause_menu(loc: &Localization) -> impl Scene {
                 --
                 @wide_button(resume_label, Action::Resume, Tone::Primary)
                 resumable
+                --
+                @wide_button(close_label, Action::Resume, Tone::Primary)
+                finished_replay
                 --
                 @wide_button(restart_label, Action::Game(SessionAction::Restart), Tone::Secondary)
                 restart
@@ -324,11 +330,13 @@ fn pause_menu(loc: &Localization) -> impl Scene {
 
 fn replay_panel(loc: &Localization) -> impl Scene {
     let playable = ShowIf(|view| !view.status.stopped && view.status.result.is_none());
+    let stopped = ShowIf(|view| view.status.stopped);
     let show_fog =
         ShowIf(|view| view.status.replay.and_then(|replay| replay.fog_disabled) == Some(true));
     let hide_fog =
         ShowIf(|view| view.status.replay.and_then(|replay| replay.fog_disabled) == Some(false));
     let play = loc.t("replay.play").to_owned();
+    let close = loc.t("hud.phone_close").to_owned();
     let backward = loc.t("replay.skip_backward").to_owned();
     let forward = loc.t("replay.skip_forward").to_owned();
     let show = loc.t("replay.show_fog").to_owned();
@@ -350,6 +358,9 @@ fn replay_panel(loc: &Localization) -> impl Scene {
             --
             @wide_button(play, Action::Resume, Tone::Primary)
             playable
+            --
+            @wide_button(close, Action::Resume, Tone::Primary)
+            stopped
             --
             @wide_button(show, Action::Game(SessionAction::ToggleReplayFog), Tone::Secondary)
             show_fog

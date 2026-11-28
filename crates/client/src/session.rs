@@ -295,8 +295,11 @@ impl SessionStatus {
         self.running && matches!(self.kind, MatchKind::Solo)
     }
 
-    pub fn can_toggle_pause(&self) -> bool {
-        self.result.is_none() && !self.replay.is_some_and(|replay| replay.seeking)
+    pub const fn can_toggle_pause(&self) -> bool {
+        match self.replay {
+            Some(replay) => !replay.seeking,
+            None => self.result.is_none(),
+        }
     }
 
     /// Clears the match view after leaving it.
@@ -1531,6 +1534,7 @@ fn advance_session(
     menu: Option<Res<Menu>>,
 ) {
     if session.seek.is_some()
+        || (session.mode == Mode::Stopped && status.kind == MatchKind::Playback)
         || (session.mode != Mode::Online && world_input_blocked(Some(&pause), menu.as_deref()))
     {
         return;
