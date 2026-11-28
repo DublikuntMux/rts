@@ -92,8 +92,9 @@ signed release APK, copy the signer's certificate digest from
 use the digest of that key's certificate.
 
 Keep a backup of the keystore and retain the same signing key for subsequent
-releases. The workflow checks the signing configuration before starting the
-platform builds. CI verifies the APK signature and compares its certificate
+releases. The workflow decodes the keystore, checks access to the signing
+key, and checks its certificate digest before starting the platform builds.
+CI verifies the APK signature and compares its certificate
 to the configured digest before uploading. It removes the temporary keystore
 after signing. The workflow uses the release version as
 ``versionName`` and the workflow run number as the increasing ``versionCode``.

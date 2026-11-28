@@ -34,6 +34,10 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       previous: ${{ steps.meta.outputs.previous }}
     steps:
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Require Android signing configuration
         env:
           ANDROID_RELEASE_CERT_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
@@ -52,6 +56,45 @@ jobs:
           fi
           if [[ ! "$ANDROID_RELEASE_CERT_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
             echo "::error::Set ANDROID_RELEASE_CERT_SHA256 to the release certificate's 64-digit hex digest"
+            exit 1
+          fi
+          scratch="$(mktemp -d "$RUNNER_TEMP/rts-release-keystore.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          keystore="$scratch/signing.keystore"
+          if ! printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore" ||
+             [[ ! -s "$keystore" ]]; then
+            echo "::error::ANDROID_RELEASE_KEYSTORE_BASE64 must encode a nonempty keystore"
+            exit 1
+          fi
+          # Read the private key with the exact password apksigner will use.
+          cat > "$scratch/CheckSigningKey.java" <<'JAVA'
+          import java.io.File;
+          import java.security.KeyStore;
+          import java.security.MessageDigest;
+          import java.security.PrivateKey;
+          import java.util.HexFormat;
+
+          class CheckSigningKey {
+              public static void main(String[] args) throws Exception {
+                  var storePassword = System.getenv("ANDROID_RELEASE_STORE_PASSWORD").toCharArray();
+                  var keyPassword = System.getenv("ANDROID_RELEASE_KEY_PASSWORD").toCharArray();
+                  var store = KeyStore.getInstance(new File(args[0]), storePassword);
+                  var alias = System.getenv("ANDROID_RELEASE_KEY_ALIAS");
+                  if (!(store.getKey(alias, keyPassword) instanceof PrivateKey)) {
+                      throw new IllegalArgumentException("The configured alias has no private key");
+                  }
+                  var certificate = store.getCertificate(alias).getEncoded();
+                  var digest = MessageDigest.getInstance("SHA-256").digest(certificate);
+                  System.out.println(HexFormat.of().formatHex(digest));
+              }
+          }
+          JAVA
+          if ! digest="$(java "$scratch/CheckSigningKey.java" "$keystore")"; then
+            echo "::error::Cannot access the Android release signing key with the configured credentials"
+            exit 1
+          fi
+          if [[ "$digest" != "${ANDROID_RELEASE_CERT_SHA256,,}" ]]; then
+            echo "::error::The keystore certificate does not match ANDROID_RELEASE_CERT_SHA256"
             exit 1
           fi
       - uses: actions/checkout@v7

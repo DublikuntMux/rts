@@ -31,8 +31,9 @@ checkpoint with the two-entry cache.
 **Android upgrade packaging.** The release workflow and Bash blocks parsed.
 The CI signing step signed two APK fixtures for ``cudzinec.rts`` with increasing
 version codes and verified the same certificate on both. The early preflight
-rejected missing signing configuration. The signing step accepted a fixture
-with the pinned certificate and rejected one with a different valid signer.
+rejected missing configuration, malformed keystore data, incorrect passwords,
+an unknown alias, and a different certificate. The signing step accepted a
+fixture with the pinned certificate and rejected one with a different valid signer.
 Signing removed the temporary keystore. An in-place device upgrade and
 publishing with the repository's release key remain unverified.
 
