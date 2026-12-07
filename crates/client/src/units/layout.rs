@@ -177,13 +177,12 @@ impl UnitLayout {
                 }
             }
             let rows = count.div_ceil(columns);
+            // A lone wide building may span its whole footprint.
             let available = if count == 1 {
-                TILE_PX as f32
+                TILE_PX as f32 * group[0].span
             } else {
                 group_area()
             };
-            // A lone wide building may span its whole footprint.
-            let available = available * group[0].span;
             let scale = (available / bounds.max_element()).min(1.0);
             // Sum local offsets so large world coordinates do not accumulate rounding
             // error and pull a crowded group away from its ordered point.
