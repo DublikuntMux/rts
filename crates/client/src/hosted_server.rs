@@ -15,6 +15,8 @@ use rts_net::{
 use rts_server::{Config, RANDOM_MAP_NAME, load_assets_dir, serve_with_config};
 use tokio::sync::oneshot;
 
+use crate::locale::Notice;
+
 /// Default UDP bind address for a GUI-hosted server.
 pub const DEFAULT_HOST_BIND: &str = "0.0.0.0:9001";
 
@@ -83,24 +85,22 @@ impl HostedServer {
         setup: Option<(String, MatchSetup)>,
         assets_dir: Option<&str>,
         fog_of_war: bool,
-    ) -> Result<HostedServerInfo, String> {
+    ) -> Result<HostedServerInfo, Notice> {
         let bind_addr = bind_addr.trim();
         if bind_addr.is_empty() {
-            return Err("Enter a UDP bind address such as 0.0.0.0:9001.".into());
+            return Err("host.bind_required".into());
         }
-        let (config, map_name) = build_hosted_config(setup, assets_dir, fog_of_war)?;
+        let (config, map_name) =
+            build_hosted_config(setup, assets_dir, fog_of_war).map_err(start_failed)?;
         let asset_count = config.assets.len();
 
         // Stop any previous embedded server before binding so reusing the same port works.
         self.stop();
 
         let socket = UdpSocket::bind(bind_addr)
-            .map_err(|error| format!("Cannot bind UDP `{bind_addr}`: {error}"))?;
-        let local_addr = socket
-            .local_addr()
-            .map_err(|error| format!("Cannot inspect bound socket: {error}"))?;
-        let cert = ServerCertificate::generate_self_signed()
-            .map_err(|error| format!("Cannot generate server certificate: {error}"))?;
+            .map_err(|error| start_failed(format!("cannot bind UDP `{bind_addr}`: {error}")))?;
+        let local_addr = socket.local_addr().map_err(start_failed)?;
+        let cert = ServerCertificate::generate_self_signed().map_err(start_failed)?;
         let fingerprint = cert.fingerprint.clone();
 
         let local_host = if local_addr.is_ipv6() {
@@ -149,17 +149,17 @@ impl HostedServer {
                     }
                 });
             })
-            .map_err(|error| format!("Cannot spawn server thread: {error}"))?;
+            .map_err(start_failed)?;
 
         match ready_rx.recv() {
             Ok(Ok(())) => {}
             Ok(Err(error)) => {
                 let _ = thread.join();
-                return Err(error);
+                return Err(start_failed(error));
             }
             Err(_) => {
                 let _ = thread.join();
-                return Err("Server thread exited before listening.".into());
+                return Err(start_failed("the server thread exited before listening"));
             }
         }
 
@@ -184,6 +184,10 @@ impl HostedServer {
     pub fn stop(&mut self) {
         self.running = None;
     }
+}
+
+fn start_failed(error: impl std::fmt::Display) -> Notice {
+    Notice::new("host.start_failed").arg("error", error)
 }
 
 fn build_hosted_config(

@@ -459,5 +459,5 @@ fn panel_title(view: &View) -> String {
 }
 
 fn session_message(view: &View) -> String {
-    view.status.message.clone()
+    view.loc.notice(&view.status.message)
 }

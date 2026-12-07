@@ -1010,9 +1010,10 @@ fn hosted_status_panel(loc: &Localization, info: &HostedServerInfo) -> impl Scen
 
 fn connect_failure(view: &View) -> String {
     match &view.status.server {
-        Server::Failed { url, reason } => view
-            .loc
-            .fmt("online.connect_failed", &[("url", url), ("reason", reason)]),
+        Server::Failed { url, reason } => view.loc.fmt(
+            "online.connect_failed",
+            &[("url", url), ("reason", &view.loc.notice(reason))],
+        ),
         _ => String::new(),
     }
 }

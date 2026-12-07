@@ -41,7 +41,7 @@ use crate::{
     game::{AppState, MapCatalog, Match, ReplaySeeked, Seat},
     input::Selection,
     library::{Library, Shelf},
-    locale::Localization,
+    locale::{Localization, Notice},
     menu::Menu,
     pause_menu::{PauseMenu, world_input_blocked},
     server_assets::{ServerAssets, cache_dir, read_cached, write_cached},
@@ -110,7 +110,7 @@ pub enum Server {
     },
     Failed {
         url: String,
-        reason: String,
+        reason: Notice,
     },
 }
 
@@ -246,7 +246,7 @@ impl MatchResult {
 )]
 pub struct SessionStatus {
     /// The latest result or failure, shown to the player.
-    pub message: String,
+    pub message: Notice,
     pub error: bool,
     pub server: Server,
     /// Server-provided asset download progress `(done, total)` while connecting.
@@ -268,12 +268,12 @@ pub struct SessionStatus {
 }
 
 impl SessionStatus {
-    pub fn info(&mut self, message: impl Into<String>) {
+    pub fn info(&mut self, message: impl Into<Notice>) {
         self.message = message.into();
         self.error = false;
     }
 
-    pub fn fail(&mut self, message: impl Into<String>) {
+    pub fn fail(&mut self, message: impl Into<Notice>) {
         self.message = message.into();
         self.error = true;
     }
@@ -311,7 +311,7 @@ impl SessionStatus {
         self.replay = None;
     }
 
-    fn start_match(&mut self, kind: MatchKind, message: &str) {
+    fn start_match(&mut self, kind: MatchKind, message: impl Into<Notice>) {
         self.running = true;
         self.stopped = false;
         self.kind = kind;
@@ -439,16 +439,16 @@ impl Session {
     }
 
     /// Starts a solo match on `setup`, played by the local player against computer opponents.
-    fn begin(&mut self, setup: MatchSetup, now: f64) -> Result<Match, String> {
-        let recording =
-            Replay::new(setup).map_err(|error| format!("Cannot start this map: {error}"))?;
+    fn begin(&mut self, setup: MatchSetup, now: f64) -> Result<Match, Notice> {
+        let recording = Replay::new(setup)
+            .map_err(|error| Notice::new("status.map_failed").arg("error", error))?;
         self.begin_recording(recording, now)
     }
 
-    fn begin_recording(&mut self, recording: Replay, now: f64) -> Result<Match, String> {
+    fn begin_recording(&mut self, recording: Replay, now: f64) -> Result<Match, Notice> {
         let sim = recording
             .simulation()
-            .map_err(|error| format!("Cannot start this map: {error}"))?;
+            .map_err(|error| Notice::new("status.map_failed").arg("error", error))?;
         let game = self.local_match(sim);
         self.archive();
         self.recording = Some(Recording::Match(recording));
@@ -473,8 +473,9 @@ impl Session {
 
     /// Continues a saved solo match. Replays its turns so every player's knowledge and the
     /// opponents' memory match the live match.
-    fn resume(&mut self, saved: Replay, now: f64) -> Result<Match, String> {
-        let invalid = |error: rts_net::NetError| format!("Cannot load: {error}");
+    fn resume(&mut self, saved: Replay, now: f64) -> Result<Match, Notice> {
+        let invalid =
+            |error: rts_net::NetError| Notice::new("status.load_failed").arg("error", error);
         let mut game = self.local_match(saved.simulation().map_err(invalid)?);
         for turn in &saved.turns {
             let local = game.local_mut().expect("local match");
@@ -485,7 +486,7 @@ impl Session {
             game.observe_local();
         }
         if game.local_sim().map(Sim::state_hash) != Some(saved.final_hash) {
-            return Err("Cannot load: the saved match does not verify.".into());
+            return Err("status.load_unverified".into());
         }
         game.volleys.clear();
         self.archive();
@@ -501,14 +502,12 @@ impl Session {
         setup: &LobbySetup,
         view: ViewIntro,
         now: f64,
-    ) -> Result<Match, String> {
-        let invalid =
-            |error: rts_net::NetError| format!("Server started an invalid match: {error}");
+    ) -> Result<Match, Notice> {
+        let invalid = |error: rts_net::NetError| server_error(error);
         let rules = setup.rules().map_err(invalid)?;
         let recording =
             ViewReplay::new(setup.map.clone(), setup.rules.clone(), view).map_err(invalid)?;
-        let view = PlayerView::new(rules, view)
-            .map_err(|error| format!("Server started an invalid match: {error}"))?;
+        let view = PlayerView::new(rules, view).map_err(server_error)?;
         self.archive();
         self.recording = Some(Recording::View(recording));
         self.mode = Mode::Online;
@@ -517,7 +516,7 @@ impl Session {
     }
 
     /// Watches a recording that is known to be valid: recorded here or verified by the library.
-    fn begin_replay(&mut self, replay: Recording, now: f64) -> Result<Match, String> {
+    fn begin_replay(&mut self, replay: Recording, now: f64) -> Result<Match, Notice> {
         let (game, applied_frames) = opening_replay(&replay)?;
         self.archive();
         self.last_replay = Some(replay);
@@ -533,11 +532,14 @@ impl Session {
         game: &Match,
         timeline: &mut ReplayTimeline,
         direction: ReplaySkip,
-    ) -> Result<(), String> {
+    ) -> Result<(), Notice> {
         if !timeline.can_skip(direction) {
             return Ok(());
         }
-        let recording = self.last_replay.as_ref().ok_or("Replay is not loaded.")?;
+        let recording = self
+            .last_replay
+            .as_ref()
+            .ok_or("status.replay_not_loaded")?;
         let target = direction.target(*timeline);
         let (game, applied_frames) = if target < game.view.tick() {
             let checkpoints = &mut self.replay_checkpoints.by_tick;
@@ -574,24 +576,16 @@ fn replay_end_tick(recording: &Recording) -> u32 {
     }
 }
 
-fn opening_replay(recording: &Recording) -> Result<(Match, usize), String> {
+fn opening_replay(recording: &Recording) -> Result<(Match, usize), Notice> {
     match recording {
         Recording::Match(replay) => Ok((
-            Match::full_replay(
-                replay
-                    .simulation()
-                    .map_err(|error| format!("Cannot load replay map: {error}"))?,
-                PlayerId(0),
-            ),
+            Match::full_replay(replay.simulation().map_err(replay_error)?, PlayerId(0)),
             0,
         )),
         Recording::View(replay) => {
-            let mut view = replay
-                .view()
-                .map_err(|error| format!("Cannot load replay: {error}"))?;
+            let mut view = replay.view().map_err(replay_error)?;
             if let Some(frame) = replay.frames.first() {
-                view.apply(frame.clone())
-                    .map_err(|error| format!("Invalid replay: {error}"))?;
+                view.apply(frame.clone()).map_err(replay_error)?;
             }
             Ok((
                 Match::online(view, false),
@@ -628,7 +622,7 @@ struct Connection {
 }
 
 impl Connection {
-    fn connect(url: &str, hello: ClientMessage, now: f64) -> Result<Self, String> {
+    fn connect(url: &str, hello: ClientMessage, now: f64) -> Result<Self, Notice> {
         let parsed = parse_server_url(url)?;
         let (event_tx, receiver) = mpsc::sync_channel(128);
         let (out_tx, out_rx) = tokio::sync::mpsc::channel::<OutboundCommand>(64);
@@ -648,7 +642,7 @@ impl Connection {
                 };
                 runtime.block_on(run_quic_client(parsed, event_tx, out_rx, rtt_handle));
             })
-            .map_err(|error| format!("Cannot start network thread: {error}"))?;
+            .map_err(|error| Notice::new("status.connection_failed").arg("error", error))?;
 
         Ok(Self {
             sender: out_tx,
@@ -660,12 +654,12 @@ impl Connection {
         })
     }
 
-    fn send(&self, message: &ClientMessage) -> Result<(), String> {
+    fn send(&self, message: &ClientMessage) -> Result<(), Notice> {
         let bytes = encode_client(message)
-            .map_err(|error| format!("Cannot send to the server: {error}"))?;
+            .map_err(|error| Notice::new("status.send_failed").arg("error", error))?;
         self.sender
             .try_send(OutboundCommand::Send(bytes))
-            .map_err(|_| "Network send queue is full.".to_owned())
+            .map_err(|_| Notice::new("status.send_failed").arg("error", "the send queue is full"))
     }
 
     /// Computes an RTT-adaptive input lead in ticks so commands still arrive on time over
@@ -925,11 +919,11 @@ struct Network(Option<Connection>);
 
 impl Network {
     /// Sends on the open connection.
-    fn send(&self, message: &ClientMessage) -> Result<(), String> {
+    fn send(&self, message: &ClientMessage) -> Result<(), Notice> {
         self.0
             .as_ref()
             .filter(|connection| connection.opened)
-            .ok_or("Not connected to a server.")?
+            .ok_or("status.not_connected")?
             .send(message)
     }
 
@@ -1015,18 +1009,18 @@ fn handle_actions(
 ) {
     for action in actions.read() {
         if (*state.get() != AppState::Menu || status.running) && !action.allowed_in_match() {
-            status.fail("Leave the current match first.");
+            status.fail("status.leave_match_first");
             continue;
         }
         let now = time.elapsed_secs_f64();
-        let mut play = |game: Result<Match, String>,
+        let mut play = |game: Result<Match, Notice>,
                         kind: MatchKind,
-                        message: &str,
+                        message: &'static str,
                         status: &mut SessionStatus,
                         network: &mut Network,
                         server_assets: &mut ServerAssets,
                         loc: &mut Localization|
-         -> Result<(), String> {
+         -> Result<(), Notice> {
             let game = game?;
             // Local matches do not keep a server connection or server-synced assets.
             network.leave();
@@ -1042,7 +1036,7 @@ fn handle_actions(
             SessionAction::NewGame { map, difficulty } => catalog
                 .as_ref()
                 .and_then(|catalog| catalog.0.get(*map))
-                .ok_or_else(|| "This map is not available.".to_owned())
+                .ok_or_else(|| Notice::new("status.map_unavailable"))
                 .and_then(|map| {
                     session.difficulty = *difficulty;
                     let game = session.begin(map.setup.clone(), now)?;
@@ -1060,11 +1054,11 @@ fn handle_actions(
             SessionAction::Restart if *state.get() == AppState::InGame && status.can_restart() => {
                 session
                     .local_replay()
-                    .ok_or_else(|| "The previous match setup is unavailable.".to_owned())
+                    .ok_or_else(|| Notice::new("status.restart_unavailable"))
                     .and_then(|replay| {
-                        replay
-                            .restarted()
-                            .map_err(|error| format!("Cannot restart this match: {error}"))
+                        replay.restarted().map_err(|error| {
+                            Notice::new("status.restart_failed").arg("error", error)
+                        })
                     })
                     .and_then(|recording| {
                         let game = session.begin_recording(recording, now)?;
@@ -1076,10 +1070,10 @@ fn handle_actions(
                     })
             }
             SessionAction::Restart if *state.get() == AppState::Restarting => Ok(()),
-            SessionAction::Restart => Err("Only a solo match can be restarted.".into()),
+            SessionAction::Restart => Err("status.restart_solo_only".into()),
             SessionAction::LoadGame { id } => library.load(Shelf::Saves, id).and_then(|saved| {
                 let Recording::Match(saved) = saved else {
-                    return Err("This save is not a local match.".into());
+                    return Err("status.save_not_local".into());
                 };
                 session.difficulty = library
                     .get(Shelf::Saves, id)
@@ -1089,7 +1083,7 @@ fn handle_actions(
                 play(
                     game,
                     MatchKind::Solo,
-                    "Saved game loaded.",
+                    "status.game_loaded",
                     &mut status,
                     &mut network,
                     &mut server_assets,
@@ -1101,13 +1095,17 @@ fn handle_actions(
                     session
                         .recording
                         .as_ref()
-                        .ok_or_else(|| "There is nothing to save.".to_owned())
+                        .ok_or_else(|| Notice::new("status.nothing_to_save"))
                         .and_then(|replay| {
                             library.add(Shelf::Saves, replay, Some(session.difficulty))
                         })
-                        .map(|record| status.info(format!("Saved as {}.", record.meta.name)))
+                        .map(|record| {
+                            status.info(
+                                Notice::new("status.saved_game").arg("name", record.meta.name),
+                            );
+                        })
                 } else {
-                    Err("Only a running solo match can be saved.".into())
+                    Err("status.save_solo_only".into())
                 }
             }
             SessionAction::Connect { url } => {
@@ -1212,7 +1210,7 @@ fn handle_actions(
                     session
                         .replay()
                         .cloned()
-                        .ok_or_else(|| "There is no recorded match yet.".to_owned())
+                        .ok_or_else(|| Notice::new("status.no_recording"))
                 };
                 recording.and_then(|replay| {
                     let end = replay_end_tick(&replay);
@@ -1227,7 +1225,7 @@ fn handle_actions(
                     play(
                         Ok(game),
                         MatchKind::Playback,
-                        "Orders are disabled while watching.",
+                        "status.watching",
                         &mut status,
                         &mut network,
                         &mut server_assets,
@@ -1258,12 +1256,14 @@ fn handle_actions(
             }
             SessionAction::SaveReplay => session
                 .replay()
-                .ok_or_else(|| "There is no recorded match yet.".to_owned())
+                .ok_or_else(|| Notice::new("status.no_recording"))
                 .and_then(|replay| library.add(Shelf::Replays, replay, None))
-                .map(|record| status.info(format!("Replay saved as {}.", record.meta.name))),
-            SessionAction::Delete { shelf, id } => {
-                library.delete(*shelf, id).map(|()| status.info("Deleted."))
-            }
+                .map(|record| {
+                    status.info(Notice::new("status.saved_replay").arg("name", record.meta.name));
+                }),
+            SessionAction::Delete { shelf, id } => library
+                .delete(*shelf, id)
+                .map(|()| status.info("status.deleted")),
         };
         if let Err(error) = result {
             status.fail(error);
@@ -1293,7 +1293,7 @@ fn poll_network(
             Ok(event) => event,
             Err(TryRecvError::Empty) => break,
             Err(TryRecvError::Disconnected) => {
-                failure = Some("Connection closed.".into());
+                failure = Some(Notice::new("status.connection_closed"));
                 break;
             }
         };
@@ -1326,8 +1326,10 @@ fn poll_network(
                 )
                 .and_then(|reply| reply.map_or(Ok(()), |reply| connection.send(&reply)))
             }),
-            QuicEvent::Error(error) => Err(format!("Connection failed: {error}")),
-            QuicEvent::Closed => Err("Connection closed.".into()),
+            QuicEvent::Error(error) => {
+                Err(Notice::new("status.connection_failed").arg("error", error))
+            }
+            QuicEvent::Closed => Err("status.connection_closed".into()),
         };
         if let Err(error) = result {
             failure = Some(error);
@@ -1335,7 +1337,7 @@ fn poll_network(
         }
     }
     if !connection.opened && now - connection.created > 10.0 {
-        failure = Some("Server connection timed out.".into());
+        failure = Some(Notice::new("status.connection_timeout"));
     }
     if let Some(reason) = failure {
         network.leave();
@@ -1364,23 +1366,25 @@ fn apply_synced_assets(
     server_assets: &mut ServerAssets,
     loc: &mut Localization,
     mut images: Option<&mut Assets<Image>>,
-) -> Result<(), String> {
+) -> Result<(), Notice> {
     server_assets.clear();
     loc.clear_server_locales();
     for (path, bytes) in files {
         let kind = validate_asset_path(&path)
-            .map_err(|error| format!("Invalid server asset path `{path}`: {error}"))?;
+            .map_err(|error| server_error(format!("invalid asset path `{path}`: {error}")))?;
         match kind {
             AssetKind::Texture => {
                 if let Some(images) = images.as_deref_mut() {
-                    server_assets.install_texture(path, bytes, images)?;
+                    server_assets
+                        .install_texture(path, bytes, images)
+                        .map_err(server_error)?;
                 }
             }
             AssetKind::Locale => {
                 let text = std::str::from_utf8(&bytes)
-                    .map_err(|_| format!("Server locale `{path}` is not valid UTF-8."))?;
+                    .map_err(|_| server_error(format!("locale `{path}` is not valid UTF-8")))?;
                 let locale = LocaleData::parse_str(text)
-                    .map_err(|error| format!("Invalid server locale `{path}`: {error}"))?;
+                    .map_err(|error| server_error(format!("invalid locale `{path}`: {error}")))?;
                 loc.apply_server_locale(locale);
             }
         }
@@ -1398,8 +1402,8 @@ fn stop_match(session: &mut Session, status: &mut SessionStatus, game: Option<&m
     }
 }
 
-fn decode_message(bytes: &[u8]) -> Result<ServerMessage, String> {
-    decode_server(bytes).map_err(|error| format!("Invalid server response: {error}"))
+fn decode_message(bytes: &[u8]) -> Result<ServerMessage, Notice> {
+    decode_server(bytes).map_err(server_error)
 }
 
 fn receive_message(
@@ -1410,15 +1414,13 @@ fn receive_message(
     commands: &mut Commands,
     next: &mut NextState<AppState>,
     now: f64,
-) -> Result<Option<ClientMessage>, String> {
+) -> Result<Option<ClientMessage>, Notice> {
     match message {
         ServerMessage::Setup(setup) => {
             if status.running || session.online_setup.is_some() {
-                return Err("Unexpected match configuration.".into());
+                return Err(server_error("unexpected match configuration"));
             }
-            setup
-                .rules()
-                .map_err(|error| format!("Invalid server configuration: {error}"))?;
+            setup.rules().map_err(server_error)?;
             let checksum = setup.checksum();
             session.online_setup = Some(setup);
             return Ok(Some(ClientMessage::Loaded { checksum }));
@@ -1436,7 +1438,7 @@ fn receive_message(
             slots,
         } => {
             if status.running {
-                return Err("Unexpected lobby update during a match.".into());
+                return Err(server_error("unexpected lobby update during a match"));
             }
             if status.lobby.is_none() && !status.joining {
                 // An update for a room this client already left.
@@ -1458,35 +1460,35 @@ fn receive_message(
             let setup = session
                 .online_setup
                 .take()
-                .ok_or("Server configuration is not loaded.")?;
+                .ok_or_else(|| server_error("the match configuration is not loaded"))?;
             let lobby = status
                 .lobby
                 .take()
-                .ok_or("Server started a match outside a room.")?;
+                .ok_or_else(|| server_error("a match started outside a room"))?;
             if status.running
                 || players != setup.players
                 || input_delay != INPUT_DELAY_TICKS
                 || view.player != PlayerId(lobby.player)
             {
-                return Err("Server started an incompatible match.".into());
+                return Err(server_error("the match does not fit the room"));
             }
             let game = session.begin_online(&setup, view, now)?;
             commands.insert_resource(game);
             next.set(AppState::InGame);
             status.start_match(
                 MatchKind::Online,
-                &format!("You are player {}.", lobby.player + 1),
+                Notice::new("status.player_number").arg("number", lobby.player + 1),
             );
         }
         ServerMessage::View { frame } => {
             if session.mode != Mode::Online || session.frames.len() >= 128 {
-                return Err("Unexpected or excessive view data.".into());
+                return Err(server_error("unexpected or excessive view data"));
             }
             let expected = session
                 .received_tick
                 .map_or(Some(0), |tick| tick.checked_add(1));
             if Some(frame.tick) != expected {
-                return Err("The server sent a view out of order.".into());
+                return Err(server_error("a view arrived out of order"));
             }
             session.received_tick = Some(frame.tick);
             session.frames.insert(frame.tick, frame);
@@ -1494,10 +1496,10 @@ fn receive_message(
         ServerMessage::Ended { reason } => {
             if session.mode == Mode::Online {
                 stop_match(session, status, game);
-                status.fail(format!("The match ended: {reason}."));
+                status.fail(Notice::new("status.match_ended").arg("reason", reason));
             } else if status.lobby.take().is_some() {
                 session.online_setup = None;
-                status.fail(format!("The room closed: {reason}."));
+                status.fail(Notice::new("status.room_closed").arg("reason", reason));
                 return Ok(Some(ClientMessage::Rooms {
                     version: PROTOCOL_VERSION,
                 }));
@@ -1506,7 +1508,7 @@ fn receive_message(
         ServerMessage::Error { message } => {
             if status.connecting() {
                 // The server refused this client before listing rooms, e.g. a version mismatch.
-                return Err(format!("The server refused the connection: {message}."));
+                return Err(Notice::new("status.server_refused").arg("reason", message));
             }
             // Request rejection (for example, late input) does not end the server match.
             status.joining = false;
@@ -1514,6 +1516,15 @@ fn receive_message(
         }
     }
     Ok(None)
+}
+
+/// A server that broke the protocol. The detail is English diagnostics.
+fn server_error(detail: impl std::fmt::Display) -> Notice {
+    Notice::new("status.server_invalid").arg("error", detail)
+}
+
+fn replay_error(detail: impl std::fmt::Display) -> Notice {
+    Notice::new("status.replay_invalid").arg("error", detail)
 }
 
 fn capitalize(message: &str) -> String {
@@ -1568,7 +1579,7 @@ fn advance_buffered(
     status: &mut SessionStatus,
     network: &mut Network,
     now: f64,
-) -> Result<(), String> {
+) -> Result<(), Notice> {
     let budget = if session.mode == Mode::Online {
         match session.frames.len() {
             len if len <= 1 || (len == 2 && session.applied_frames > 0) => 1,
@@ -1593,12 +1604,12 @@ fn local_turn(
     game: &mut Match,
     frames: &mut BTreeMap<u32, Vec<Command>>,
     next_tick: u32,
-) -> Result<Turn, String> {
+) -> Result<Turn, Notice> {
     let target = game
         .view
         .tick()
         .checked_add(INPUT_DELAY_TICKS)
-        .ok_or("Match tick limit reached.")?;
+        .ok_or("status.tick_limit")?;
     frames.insert(target, std::mem::take(&mut game.pending));
     let ordered = frames.remove(&next_tick).unwrap_or_default();
     let local_player = game.local_player;
@@ -1626,12 +1637,12 @@ fn local_turn(
 }
 
 /// Applies a full turn to the local simulation and refreshes every view.
-fn apply_local(game: &mut Match, turn: &Turn) -> Result<(), String> {
+fn apply_local(game: &mut Match, turn: &Turn) -> Result<(), Notice> {
     let local = game
         .local_mut()
         .ok_or("The match has no local simulation.")?;
     turn.apply(&mut local.sim)
-        .map_err(|error| format!("Cannot advance match: {error}"))?;
+        .map_err(|error| Notice::new("status.match_failed").arg("error", error))?;
     game.observe_local();
     Ok(())
 }
@@ -1641,7 +1652,7 @@ fn apply_replay_step(
     replay: &Recording,
     game: &mut Match,
     applied_frames: &mut usize,
-) -> Result<bool, String> {
+) -> Result<bool, Notice> {
     match replay {
         Recording::Match(replay) => {
             let Some(turn) = replay.turns.get(game.view.tick() as usize) else {
@@ -1653,9 +1664,7 @@ fn apply_replay_step(
             let Some(frame) = replay.frames.get(*applied_frames) else {
                 return Ok(false);
             };
-            game.view
-                .apply(frame.clone())
-                .map_err(|error| format!("Invalid replay: {error}"))?;
+            game.view.apply(frame.clone()).map_err(replay_error)?;
             game.record_volleys();
             *applied_frames += 1;
         }
@@ -1663,15 +1672,15 @@ fn apply_replay_step(
     Ok(true)
 }
 
-fn replay_finish_message(replay: &Recording, game: &Match) -> Result<&'static str, String> {
+fn replay_finish_message(replay: &Recording, game: &Match) -> Result<&'static str, Notice> {
     match replay {
         Recording::Match(replay) => {
             if game.local_sim().map(Sim::state_hash) != Some(replay.final_hash) {
-                return Err("Replay ended with a different match state.".into());
+                return Err("status.replay_mismatch".into());
             }
-            Ok("Replay finished and verified.")
+            Ok("status.replay_verified")
         }
-        Recording::View(_) => Ok("Replay finished."),
+        Recording::View(_) => Ok("status.replay_finished"),
     }
 }
 
@@ -1681,11 +1690,11 @@ impl ReplaySeek {
         &mut self,
         replay: &Recording,
         checkpoints: &mut ReplayCheckpoints,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Notice> {
         let start = Instant::now();
         while self.game.view.tick() < self.target {
             if !apply_replay_step(replay, &mut self.game, &mut self.applied_frames)? {
-                return Err("The replay ended before the requested time.".into());
+                return Err("status.seek_failed".into());
             }
             self.game.volleys.clear();
             checkpoints.remember(&self.game, self.applied_frames);
@@ -1696,9 +1705,7 @@ impl ReplaySeek {
         match self.game.view.tick().cmp(&self.target) {
             std::cmp::Ordering::Less => Ok(false),
             std::cmp::Ordering::Equal => Ok(true),
-            std::cmp::Ordering::Greater => {
-                Err("The replay advanced past the requested time.".into())
-            }
+            std::cmp::Ordering::Greater => Err("status.seek_failed".into()),
         }
     }
 }
@@ -1752,7 +1759,7 @@ fn advance_seek(
         session.mode = Mode::Playback;
         status.stopped = false;
         status.result = None;
-        status.info("Orders are disabled while watching.");
+        status.info("status.watching");
     }
 }
 
@@ -1762,14 +1769,10 @@ fn advance(
     status: &mut SessionStatus,
     network: &mut Network,
     now: f64,
-) -> Result<(), String> {
+) -> Result<(), Notice> {
     match session.mode {
         Mode::Offline => {
-            let next_tick = game
-                .view
-                .tick()
-                .checked_add(1)
-                .ok_or("Match tick limit reached.")?;
+            let next_tick = game.view.tick().checked_add(1).ok_or("status.tick_limit")?;
             let turn = local_turn(game, &mut session.local_frames, next_tick)?;
             apply_local(game, &turn)?;
             let hash = game
@@ -1779,7 +1782,7 @@ fn advance(
             if let Some(Recording::Match(recording)) = &mut session.recording {
                 recording
                     .push(turn, hash)
-                    .map_err(|error| format!("Cannot record match: {error}"))?;
+                    .map_err(|error| Notice::new("status.record_failed").arg("error", error))?;
             }
             if let Some(result) = game.view.outcome() {
                 status.result = Some(MatchResult::for_player(result, game.local_player));
@@ -1791,17 +1794,14 @@ fn advance(
             let next = if session.applied_frames == 0 {
                 0
             } else {
-                game.view
-                    .tick()
-                    .checked_add(1)
-                    .ok_or("Match tick limit reached.")?
+                game.view.tick().checked_add(1).ok_or("status.tick_limit")?
             };
             let Some(frame) = session.frames.remove(&next) else {
                 if now - session.last_step > 15.0 {
-                    return Err("The server stopped responding. Play has stopped.".into());
+                    return Err("status.server_stopped".into());
                 }
                 if now - session.last_step > 0.25 {
-                    status.info("Waiting for the server…");
+                    status.info("status.waiting_for_server");
                 }
                 return Ok(());
             };
@@ -1810,37 +1810,35 @@ fn advance(
                 .received_tick
                 .unwrap_or(0)
                 .checked_add(lead)
-                .ok_or("Match tick limit reached.")?;
+                .ok_or("status.tick_limit")?;
             if !game.pending.is_empty() && target > session.submitted_tick {
-                network
-                    .0
-                    .as_mut()
-                    .ok_or("Connection closed.")?
-                    .send(&ClientMessage::Input {
+                network.0.as_mut().ok_or("status.connection_closed")?.send(
+                    &ClientMessage::Input {
                         tick: target,
                         commands: std::mem::take(&mut game.pending),
-                    })?;
+                    },
+                )?;
                 session.submitted_tick = target;
             }
-            game.view
-                .apply(frame.clone())
-                .map_err(|error| format!("Invalid server view: {error}"))?;
+            game.view.apply(frame.clone()).map_err(server_error)?;
             game.record_volleys();
             session.applied_frames += 1;
             if let Some(Recording::View(recording)) = &mut session.recording {
                 recording
                     .push(frame)
-                    .map_err(|error| format!("Cannot record match: {error}"))?;
+                    .map_err(|error| Notice::new("status.record_failed").arg("error", error))?;
             }
-            if status.message.starts_with("Waiting for") {
-                status.info(format!("You are player {}.", game.local_player.0 + 1));
+            if status.message.key() == "status.waiting_for_server" {
+                status.info(
+                    Notice::new("status.player_number").arg("number", game.local_player.0 + 1),
+                );
             }
         }
         Mode::Playback => {
             let replay = session
                 .last_replay
                 .as_ref()
-                .ok_or("Replay is not loaded.")?;
+                .ok_or("status.replay_not_loaded")?;
             if apply_replay_step(replay, game, &mut session.applied_frames)? {
                 session
                     .replay_checkpoints
@@ -1877,9 +1875,9 @@ fn cleanup_match(mut commands: Commands, mut selection: ResMut<Selection>) {
 
 const fn solo_start_message(game: &Match) -> &'static str {
     if game.view.is_skirmish() {
-        "Harvest resources and destroy the enemy headquarters."
+        "status.solo_skirmish"
     } else {
-        "Select units, then give orders."
+        "status.solo_sandbox"
     }
 }
 

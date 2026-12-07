@@ -48,6 +48,55 @@ impl Default for Localization {
     }
 }
 
+/// A message for the player: a locale key with `{name}` arguments, or text shown as is.
+///
+/// Status lines keep the key and are translated when shown, so they follow language changes.
+/// Text without a translation, such as a server's error, falls through [`Localization::t`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Notice {
+    key: String,
+    args: Vec<(&'static str, String)>,
+}
+
+impl Notice {
+    #[must_use]
+    pub fn new(key: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            args: Vec::new(),
+        }
+    }
+
+    /// Adds the value that replaces `{name}`.
+    #[must_use]
+    pub fn arg(mut self, name: &'static str, value: impl ToString) -> Self {
+        self.args.push((name, value.to_string()));
+        self
+    }
+
+    #[must_use]
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.key.is_empty()
+    }
+}
+
+impl From<String> for Notice {
+    fn from(key: String) -> Self {
+        Self::new(key)
+    }
+}
+
+impl From<&str> for Notice {
+    fn from(key: &str) -> Self {
+        Self::new(key)
+    }
+}
+
 impl Localization {
     /// Currently selected language code (e.g. `"en"`, `"de"`, `"es"`, `"uk"`).
     #[must_use]
@@ -179,6 +228,17 @@ impl Localization {
             }
         }
         output
+    }
+
+    /// Translates a [`Notice`].
+    #[must_use]
+    pub fn notice(&self, notice: &Notice) -> String {
+        let args: Vec<(&str, &str)> = notice
+            .args
+            .iter()
+            .map(|(name, value)| (*name, value.as_str()))
+            .collect();
+        self.fmt(&notice.key, &args)
     }
 
     /// Returns a localized display name for a unit rule ID (e.g. `"soldier"` -> `"Rifle squad"`),
@@ -339,5 +399,19 @@ mod tests {
 
         let codes: Vec<_> = loc.languages().into_iter().map(|(c, _)| c).collect();
         assert_eq!(codes, ["en", "de", "fr"]);
+    }
+
+    #[test]
+    fn notices_follow_the_active_language() {
+        let mut loc = Localization::default();
+        let saved = Notice::new("status.saved_replay").arg("name", "Replay 01");
+        assert_eq!(loc.notice(&saved), "Replay saved as Replay 01.");
+        loc.register_bundled(
+            LocaleData::parse_str(include_str!("../../../assets/locales/uk.lang.ron")).unwrap(),
+        );
+        loc.set_active("uk");
+        assert_eq!(loc.notice(&saved), "Повтор збережено як Replay 01.");
+        // Text without a translation, such as a server's error, is shown as is.
+        assert_eq!(loc.notice(&"Room is full.".into()), "Room is full.");
     }
 }

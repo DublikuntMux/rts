@@ -21,6 +21,8 @@ use bevy::{
     prelude::Resource,
 };
 
+use crate::locale::Notice;
+
 #[cfg(target_os = "android")]
 mod android;
 
@@ -93,12 +95,10 @@ impl CrashReport {
     ///
     /// # Errors
     /// Returns a message for the player when the report cannot be delivered.
-    pub fn export(&mut self) -> Result<String, String> {
-        let text = self
-            .text
-            .as_deref()
-            .ok_or("There is no crash report to export.")?;
-        let message = export_text(text)?;
+    pub fn export(&mut self) -> Result<Notice, Notice> {
+        let text = self.text.as_deref().ok_or("dialog.crash_none")?;
+        let message = export_text(text)
+            .map_err(|error| Notice::new("dialog.crash_export_failed").arg("error", error))?;
         self.text = None;
         self.stored = false;
         Ok(message)
@@ -286,19 +286,19 @@ fn discard_stored() {
 }
 
 #[cfg(not(target_os = "android"))]
-fn export_text(text: &str) -> Result<String, String> {
+fn export_text(text: &str) -> Result<Notice, String> {
     let root = data_dir().ok_or("Cannot locate the app data folder.")?;
     let folder = native::export_folder(root);
     let path = native::export(root, &folder, text)?;
-    Ok(format!("Crash report saved to {}.", path.display()))
+    Ok(Notice::new("dialog.crash_saved_to").arg("path", path.display()))
 }
 
 #[cfg(target_os = "android")]
-fn export_text(text: &str) -> Result<String, String> {
+fn export_text(text: &str) -> Result<Notice, String> {
     let name = format!("rts-crash-{}.txt", crate::storage::now_millis());
     android::save_to_downloads(&name, text.as_bytes())?;
     discard_stored();
-    Ok("Crash report saved in Downloads.".into())
+    Ok(Notice::new("dialog.crash_saved_downloads"))
 }
 
 // ---------------------------------------------------------------------------

@@ -9,6 +9,14 @@ device.
 CLI server, GUI server hosting, and tactical RTS UI
 ---------------------------------------------------
 
+**Translated status messages (2026-12-07).** A locale test shows a saved
+replay message in English and Ukrainian from the same ``Notice`` and passes
+untranslated server text through. The bundled-locale test checks that German,
+Spanish, and Ukrainian define every new ``status.*``, ``dialog.crash_*``, and
+``host.*`` key with the English placeholders. Session tests
+check the English save, replay, and room messages; a library test checks
+that an outdated file reports ``status.outdated_file``. Not run on Android.
+
 **Android restart after quitting (2026-12-07).** Prokhor's crash report
 showed a second ``android_main`` in the same process failing with
 ``RecreationAttempt`` shortly after a language change. On the x86_64 emulator

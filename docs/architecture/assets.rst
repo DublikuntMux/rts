@@ -242,6 +242,14 @@ three layers (server overlay → external disk file → bundled asset), falling
 back to English (``en``) and finally the raw key. Switching language in
 **Settings** persists in ``settings.ron`` and rebuilds the menu immediately.
 
+Session status lines, load and save failures, crash-report exports, and
+hosting errors are ``Notice`` values: a ``status.*``, ``dialog.*``, or
+``host.*`` key with named arguments. ``Localization::notice`` translates them
+when they are shown, so a status line follows a language change. Details
+from the operating system, the network stack, or a server's own error text
+are arguments and stay as written; text without a key, such as a server's
+rejection, falls through as the raw key.
+
 When connecting to an ``rts-server`` launched with ``--assets DIR``, the client
 downloads any uncached ``textures/**/*.png`` and ``locales/*.lang.ron`` files
 over ``STREAM_ASSETS``, verifies each file's SHA-256 digest, caches it under

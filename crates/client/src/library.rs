@@ -9,7 +9,10 @@ use rts_ai::Difficulty;
 use rts_net::{MatchSetup, Recording};
 use serde::{Deserialize, Serialize};
 
-use crate::storage::{Store, now_millis};
+use crate::{
+    locale::Notice,
+    storage::{Store, now_millis},
+};
 
 const META: &str = ".meta.ron";
 const DATA: &str = ".data.ron";
@@ -84,6 +87,10 @@ pub struct Record {
     pub meta: RecordMeta,
 }
 
+fn save_failed(error: impl std::fmt::Display) -> Notice {
+    Notice::new("status.save_failed").arg("error", error)
+}
+
 /// Stored saves and replays, newest first.
 #[derive(Resource)]
 pub struct Library {
@@ -138,18 +145,16 @@ impl Library {
         kind: Shelf,
         replay: &Recording,
         difficulty: Option<Difficulty>,
-    ) -> Result<Record, String> {
+    ) -> Result<Record, Notice> {
         if kind == Shelf::Saves && !matches!(replay, Recording::Match(_)) {
-            return Err("Only local matches can be saved.".into());
+            return Err("status.save_not_local".into());
         }
-        let data = replay
-            .to_ron()
-            .map_err(|error| format!("Cannot save: {error}"))?;
+        let data = replay.to_ron().map_err(save_failed)?;
         let record = Record {
             id: self.free_id(kind),
             meta: RecordMeta::new(self.next_name(kind), replay, difficulty),
         };
-        let meta = ron::to_string(&record.meta).map_err(|error| format!("Cannot save: {error}"))?;
+        let meta = ron::to_string(&record.meta).map_err(save_failed)?;
         let folder = kind.folder();
         // Data first: a listed record always has its data.
         self.store
@@ -159,7 +164,7 @@ impl Library {
             .write(&format!("{folder}/{}{META}", record.id), &meta)
         {
             let _ = self.store.delete(&format!("{folder}/{}{DATA}", record.id));
-            return Err(error);
+            return Err(error.into());
         }
         self.records_mut(kind).insert(0, record.clone());
         Ok(record)
@@ -169,25 +174,22 @@ impl Library {
     ///
     /// # Errors
     /// Returns an error for a missing, unreadable, or corrupt record.
-    pub fn load(&self, kind: Shelf, id: &str) -> Result<Recording, String> {
+    pub fn load(&self, kind: Shelf, id: &str) -> Result<Recording, Notice> {
         let text = self
             .store
             .read(&format!("{}/{id}{DATA}", kind.folder()))?
-            .ok_or("This file no longer exists.")?;
+            .ok_or("status.file_missing")?;
         Recording::from_ron(&text)
             .map(|(recording, _)| recording)
             .map_err(|error| match error {
-                rts_net::NetError::OutdatedRecording => {
-                    "This file was saved by an older version of the game and cannot be opened."
-                        .into()
-                }
-                error => format!("Cannot load: {error}"),
+                rts_net::NetError::OutdatedRecording => "status.outdated_file".into(),
+                error => Notice::new("status.load_failed").arg("error", error),
             })
     }
 
     /// # Errors
     /// Returns an error when storage refuses the deletion.
-    pub fn delete(&mut self, kind: Shelf, id: &str) -> Result<(), String> {
+    pub fn delete(&mut self, kind: Shelf, id: &str) -> Result<(), Notice> {
         let folder = kind.folder();
         self.store.delete(&format!("{folder}/{id}{META}"))?;
         self.store.delete(&format!("{folder}/{id}{DATA}"))?;
@@ -431,7 +433,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             library.load(Shelf::Saves, &record.id).unwrap_err(),
-            "This file was saved by an older version of the game and cannot be opened."
+            Notice::new("status.outdated_file")
         );
     }
 

@@ -33,7 +33,8 @@ Components
        the local player's ``PlayerKnowledge``, and one ``Seat`` (knowledge,
        view, ``rts_ai::Opponent``) per computer opponent.
    * - ``SessionStatus``
-     - Interface view: ``message``, ``error``, ``server``, ``asset_progress``,
+     - Interface view: ``message`` (a translatable ``Notice``), ``error``,
+       ``server``, ``asset_progress``,
        ``rooms``, ``lobby``, ``joining``, ``running``, ``stopped``, ``kind``,
        ``result``, ``has_replay``, and the optional ``replay`` timeline.
    * - ``Network``
@@ -306,8 +307,7 @@ games, the opponent's ``difficulty`` (absent in older saves, which resume at
 Normal). IDs use
 13-digit millisecond stamps, incremented when necessary to avoid collisions.
 Names use one more than the highest automatic number in use, such as
-**Save 01** or **Replay 03**. Data is written before metadata. Unreadable
-metadata is skipped; records sort newest first.
+**Save 01** or **Replay 03**. Data is written before metadata. Unreadable metadata is skipped; records sort newest first.
 
 ``storage.rs`` bounds each document to 32 MiB. Desktop storage uses
 ``$XDG_DATA_HOME/rts``, then ``%LOCALAPPDATA%/rts``, then

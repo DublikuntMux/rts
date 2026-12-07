@@ -532,7 +532,7 @@ fn absent_network_frame_stalls_without_consuming_input_or_changing_state() {
         };
         assert_eq!(replay.frames.len(), 1);
     }
-    assert_eq!(status.message, "Waiting for the server…");
+    assert_eq!(shown(&status.message), "Waiting for the server…");
     assert!(advance(&mut game, &mut session, &mut status, &mut network, 16.0).is_err());
     assert_eq!(
         game.view
@@ -565,6 +565,11 @@ fn headless() -> App {
 
 fn status(app: &App) -> &SessionStatus {
     app.world().resource::<SessionStatus>()
+}
+
+/// The status line as an English player reads it.
+fn shown(notice: &Notice) -> String {
+    Localization::default().notice(notice)
 }
 
 #[test]
@@ -645,7 +650,7 @@ fn saved_solo_game_continues_from_its_recorded_state() {
     );
     app.world_mut().write_message(SessionAction::SaveGame);
     app.update();
-    assert_eq!(status(&app).message, "Saved as Save 01.");
+    assert_eq!(shown(&status(&app).message), "Saved as Save 01.");
     let record = app.world().resource::<Library>().records(Shelf::Saves)[0].clone();
     assert_eq!(record.meta.ticks, saved_tick);
     assert_eq!(record.meta.map, "Proving Grounds");
@@ -815,7 +820,7 @@ async fn real_client_sessions_play_private_views_of_a_server_mod() {
     assert!(moved && stopped, "{:?}", status(&host));
     let game = host.world().resource::<Match>();
     let other = guest.world().resource::<Match>();
-    assert!(game.view.tick() >= 40, "{}", status(&host).message);
+    assert!(game.view.tick() >= 40, "{:?}", status(&host).message);
     assert!(
         game.local_sim().is_none(),
         "online clients never hold the match"
@@ -894,7 +899,7 @@ async fn real_client_sessions_play_private_views_of_a_server_mod() {
     assert!(!status(&guest).running);
     host.world_mut().write_message(SessionAction::SaveReplay);
     host.update();
-    assert_eq!(status(&host).message, "Replay saved as Replay 01.");
+    assert_eq!(shown(&status(&host).message), "Replay saved as Replay 01.");
     // The private replay plays back from the library.
     let id = host.world().resource::<Library>().records(Shelf::Replays)[0]
         .id
@@ -910,12 +915,12 @@ async fn real_client_sessions_play_private_views_of_a_server_mod() {
         host.world_mut().run_schedule(FixedUpdate);
     }
     assert!(status(&host).stopped);
-    assert_eq!(status(&host).message, "Replay finished.");
+    assert_eq!(shown(&status(&host).message), "Replay finished.");
     assert!(host.world().resource::<Match>().view.tick() >= 40);
     server.abort();
 }
 
-fn deliver(app: &mut App, message: ServerMessage) -> Result<Option<ClientMessage>, String> {
+fn deliver(app: &mut App, message: ServerMessage) -> Result<Option<ClientMessage>, Notice> {
     use bevy::ecs::system::SystemState;
 
     let mut state = SystemState::<(
@@ -1065,7 +1070,7 @@ fn closed_room_returns_to_the_room_list_and_stale_lobbies_are_ignored() {
     assert!(status(&app).lobby.is_none());
     assert!(status(&app).connected());
     assert_eq!(
-        status(&app).message,
+        shown(&status(&app).message),
         "The room closed: a player left the room."
     );
     assert!(status(&app).error);
@@ -1097,7 +1102,7 @@ fn refusal_while_connecting_fails_the_connection_and_later_errors_do_not() {
     )
     .unwrap();
     assert!(!status(&app).joining);
-    assert_eq!(status(&app).message, "Room is full.");
+    assert_eq!(shown(&status(&app).message), "Room is full.");
 }
 
 #[test]
@@ -1117,7 +1122,7 @@ fn invalid_server_frame_is_rejected_before_recording() {
         0.05,
     )
     .unwrap_err();
-    assert!(error.contains("Invalid server view"), "{error}");
+    assert_eq!(error.key(), "status.server_invalid");
     let Some(Recording::View(replay)) = session.replay() else {
         panic!("expected a view replay")
     };

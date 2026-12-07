@@ -305,6 +305,10 @@ Android restart after quitting
    Quitting or a crash ends the game process, so reopening the game right
    away, such as after changing the language, no longer fails to restart.
 
+Translated status messages
+   Match, save, replay, connection, crash-report, and hosting messages
+   follow the selected language.
+
 Upcoming
 --------
 

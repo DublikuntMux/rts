@@ -34,7 +34,7 @@ use crate::{
     hosted_server::{DEFAULT_HOST_BIND, HostedServer, HostedServerInfo},
     hud::Targeting,
     library::{Library, Record, Shelf},
-    locale::Localization,
+    locale::{Localization, Notice},
     pause_menu::PauseMenu,
     session::{Lobby, MatchKind, Server, SessionAction, SessionActions, SessionStatus},
     settings::Settings,
@@ -807,9 +807,9 @@ fn perform(
             Action::ExportCrash => match crash.export() {
                 Ok(message) => {
                     menu.dialog = None;
-                    menu.notice = Some((message, false));
+                    menu.notice = Some((loc.notice(&message), false));
                 }
-                Err(message) => menu.notice = Some((message, true)),
+                Err(message) => menu.notice = Some((loc.notice(&message), true)),
             },
             Action::DiscardCrash => {
                 crash.discard();
@@ -903,7 +903,7 @@ fn start_hosted_server(
             Some(info)
         }
         Err(error) => {
-            menu.notice = Some((error, true));
+            menu.notice = Some((loc.notice(&error), true));
             None
         }
     }
@@ -992,13 +992,14 @@ fn follow_session(
     library: Res<Library>,
     mut menu: ResMut<Menu>,
     mut settings: ResMut<Settings>,
-    mut last_message: Local<String>,
+    loc: Res<Localization>,
+    mut last_message: Local<Notice>,
 ) {
     if status.is_changed() {
         if *last_message != status.message {
             last_message.clone_from(&status.message);
             if !status.message.is_empty() {
-                menu.notice = Some((status.message.clone(), status.error));
+                menu.notice = Some((loc.notice(&status.message), status.error));
             }
         }
         if let Server::Connected { url } = &status.server
