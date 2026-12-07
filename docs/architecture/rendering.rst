@@ -300,9 +300,9 @@ Rally flag
 (``textures/units/rally-flag.png``) at the rally point of each selected
 headquarters or barracks. Rally points are private, so only their owner sees
 the flag. Producers that share a point share one flag. The strip has 15
-grayscale 64×64 frames and loops at 10 frames per second on the match's
-virtual clock, so it waves continuously and stops while the pause menu
-freezes time. The player color multiplies it, which turns the white emblem
+grayscale 64×64 frames and loops at 10 frames per second on the game clock,
+so it waves continuously, including while the pause menu is open. The player
+color multiplies it, which turns the white emblem
 into the team color. One art pixel is one world pixel, and the pole's foot,
 column 23 of the bottom row, stands on the point. The flag draws at
 z = 0.75, above resource deposits and below units. A strip that does not
