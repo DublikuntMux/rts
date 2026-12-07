@@ -19,12 +19,12 @@ impl Plugin for SoftKeyboardPlugin {
     }
 }
 
-/// The focused field and the text it last shared with the keyboard.
+/// The focused field and its link to the keyboard.
 #[cfg(target_os = "android")]
 #[derive(Resource, Default)]
 struct Mirror {
     field: Option<Entity>,
-    text: String,
+    link: Link,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -36,14 +36,37 @@ enum Sync {
     ToKeyboard(String),
 }
 
-/// Decides which side changed since both last held `shared`. Keyboard edits win, because the field
-/// pushes its value back on the next frame if it filters or rejects them.
-fn reconcile(shared: &str, field: &str, keyboard: &str) -> Sync {
-    if keyboard != shared {
-        Sync::ToField(keyboard.to_owned())
-    } else if field != shared {
-        Sync::ToKeyboard(field.to_owned())
-    } else {
+/// What the field last read from the keyboard and last sent to it.
+///
+/// Sending reaches the keyboard on a later frame, so until then reads return the old text.
+/// Only a change in what the keyboard reports counts as typing, and each field value is sent once.
+#[derive(Default)]
+struct Link {
+    keyboard: String,
+    sent: Option<String>,
+}
+
+impl Link {
+    /// Starts a link after sending `field` to a keyboard that currently reports `keyboard`.
+    fn focused(keyboard: &str, field: &str) -> Self {
+        Self {
+            keyboard: keyboard.to_owned(),
+            sent: Some(field.to_owned()),
+        }
+    }
+
+    fn update(&mut self, field: &str, keyboard: &str) -> Sync {
+        if keyboard != self.keyboard {
+            keyboard.clone_into(&mut self.keyboard);
+            // The keyboard moved on from what was sent, so a rejected edit is sent back again.
+            self.sent = None;
+            if keyboard != field {
+                return Sync::ToField(keyboard.to_owned());
+            }
+        } else if field != keyboard && self.sent.as_deref() != Some(field) {
+            self.sent = Some(field.to_owned());
+            return Sync::ToKeyboard(field.to_owned());
+        }
         Sync::Idle
     }
 }
@@ -76,24 +99,21 @@ fn mirror_soft_keyboard(
         return;
     };
     let value = field.value().to_string();
+    let keyboard = app.text_input_state().text;
     if mirror.field != Some(entity) {
         mirror.field = Some(entity);
         send_to_keyboard(app, &value);
-        mirror.text = value;
+        mirror.link = Link::focused(&keyboard, &value);
         return;
     }
-    match reconcile(&mirror.text, &value, &app.text_input_state().text) {
+    match mirror.link.update(&value, &keyboard) {
         Sync::Idle => {}
         Sync::ToField(text) => {
             for edit in replace_edits(&text) {
                 field.queue_edit(edit);
             }
-            mirror.text = text;
         }
-        Sync::ToKeyboard(text) => {
-            send_to_keyboard(app, &text);
-            mirror.text = text;
-        }
+        Sync::ToKeyboard(text) => send_to_keyboard(app, &text),
     }
 }
 
@@ -115,16 +135,32 @@ mod tests {
 
     #[test]
     fn keyboard_edits_replace_the_field() {
-        assert_eq!(reconcile("Ann", "Ann", "Anna"), Sync::ToField("Anna".into()));
+        let mut link = Link::focused("Ann", "Ann");
+        assert_eq!(link.update("Ann", "Anna"), Sync::ToField("Anna".into()));
+        assert_eq!(link.update("Anna", "Anna"), Sync::Idle);
         // Keyboard typing wins even when a hardware key changed the field in the same frame.
-        assert_eq!(reconcile("Ann", "An", "Anna"), Sync::ToField("Anna".into()));
+        assert_eq!(link.update("Ann", "Annab"), Sync::ToField("Annab".into()));
     }
 
     #[test]
-    fn field_changes_reach_the_keyboard() {
-        // A filter rejected the keyboard's text, or a hardware key edited the field.
-        assert_eq!(reconcile("ab!", "ab", "ab!"), Sync::ToKeyboard("ab".into()));
-        assert_eq!(reconcile("ab", "ab", "ab"), Sync::Idle);
+    fn stale_keyboard_text_after_focus_keeps_the_field() {
+        // The keyboard still reports the previous field until the sent text arrives.
+        let mut link = Link::focused("old", "Player");
+        assert_eq!(link.update("Player", "old"), Sync::Idle);
+        assert_eq!(link.update("Player", "Player"), Sync::Idle);
+        assert_eq!(link.update("Player", "PlayerA"), Sync::ToField("PlayerA".into()));
+    }
+
+    #[test]
+    fn field_changes_reach_the_keyboard_once() {
+        let mut link = Link::focused("ab", "ab");
+        // A hardware key edited the field.
+        assert_eq!(link.update("abc", "ab"), Sync::ToKeyboard("abc".into()));
+        assert_eq!(link.update("abc", "ab"), Sync::Idle);
+        // A filter rejected typed text, which is sent back even though "abc" was sent before.
+        assert_eq!(link.update("abc", "abc!"), Sync::ToField("abc!".into()));
+        assert_eq!(link.update("abc", "abc!"), Sync::ToKeyboard("abc".into()));
+        assert_eq!(link.update("abc", "abc"), Sync::Idle);
     }
 
     #[test]
