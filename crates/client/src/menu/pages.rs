@@ -1620,7 +1620,7 @@ fn crash_summary(report: &str) -> String {
 /// The latest error, shown inside dialogs so a failed join keeps the typed code visible.
 fn dialog_error(view: &View) -> String {
     match &view.menu.notice {
-        Some((message, true)) => message.clone(),
+        Some((message, true)) => view.loc.notice(message),
         _ => String::new(),
     }
 }

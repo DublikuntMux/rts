@@ -11,7 +11,8 @@ CLI server, GUI server hosting, and tactical RTS UI
 
 **Translated status messages (2026-12-07).** A locale test shows a saved
 replay message in English and Ukrainian from the same ``Notice`` and passes
-untranslated server text through. The bundled-locale test checks that German,
+untranslated server text through. A menu test shows a notice in English,
+switches to Ukrainian, and sees it translated. The bundled-locale test checks that German,
 Spanish, and Ukrainian define every new ``status.*``, ``dialog.crash_*``, and
 ``host.*`` key with the English placeholders. A session test saves a solo
 match, then sends **Save game** twice more in one frame; the library keeps

@@ -898,12 +898,24 @@ fn switching_language_rebuilds_menu_immediately() {
         .resource_mut::<Localization>()
         .register_bundled(uk);
     act(&mut app, Action::Section(Section::Settings));
-    assert_shows(&mut app, &["Settings", "Language", "English", "Українська"]);
-    act(&mut app, Action::SetLanguage("uk".into()));
-    assert_eq!(app.world().resource::<Settings>().language, "uk");
+    app.world_mut().resource_mut::<Menu>().notice = Some(("status.deleted".into(), false));
+    settle(&mut app);
     assert_shows(
         &mut app,
-        &["Налаштування", "Мова", "Одиночна гра", "Мережева гра"],
+        &["Settings", "Language", "English", "Українська", "Deleted."],
+    );
+    act(&mut app, Action::SetLanguage("uk".into()));
+    assert_eq!(app.world().resource::<Settings>().language, "uk");
+    // A notice on screen follows the language too.
+    assert_shows(
+        &mut app,
+        &[
+            "Налаштування",
+            "Мова",
+            "Одиночна гра",
+            "Мережева гра",
+            "Видалено.",
+        ],
     );
     act(&mut app, Action::Section(Section::Singleplayer));
     assert_shows(&mut app, &["Твій наступний хід", "Нова гра"]);

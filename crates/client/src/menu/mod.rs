@@ -251,7 +251,7 @@ pub struct Menu {
     pub dialog: Option<Dialog>,
     pub dropdown: Option<Dropdown>,
     /// The latest session message and whether it is an error. Cleared on navigation.
-    pub notice: Option<(String, bool)>,
+    pub notice: Option<(Notice, bool)>,
     /// Bumped when the form changes outside its fields, so fields show the new value.
     pub form_revision: u32,
     pub compact: bool,
@@ -702,12 +702,10 @@ fn perform(
             }
             Action::SetHostFog(enabled) => menu.host_fog = enabled,
             Action::StartHostedServer => {
-                let _ = start_hosted_server(&mut hosted, &mut menu, &form, &catalog, &loc);
+                let _ = start_hosted_server(&mut hosted, &mut menu, &form, &catalog);
             }
             Action::HostAndConnect => {
-                if let Some(info) =
-                    start_hosted_server(&mut hosted, &mut menu, &form, &catalog, &loc)
-                {
+                if let Some(info) = start_hosted_server(&mut hosted, &mut menu, &form, &catalog) {
                     form.url.clone_from(&info.local_url);
                     menu.form_revision += 1;
                     menu.online_tab = OnlineTab::Join;
@@ -728,13 +726,13 @@ fn perform(
             }
             Action::StopHostedServer => {
                 hosted.stop();
-                menu.notice = Some((loc.t("host.stopped_notice").to_owned(), false));
+                menu.notice = Some(("host.stopped_notice".into(), false));
             }
             Action::CopyHostedUrl => {
                 if let Some(info) = hosted.info() {
                     menu.notice = Some(match clipboard.set_text(info.share_url.clone()) {
-                        Ok(()) => (loc.t("host.address_copied").to_owned(), false),
-                        Err(_) => (loc.t("lobby.clipboard_unavailable").to_owned(), true),
+                        Ok(()) => ("host.address_copied".into(), false),
+                        Err(_) => ("lobby.clipboard_unavailable".into(), true),
                     });
                 }
             }
@@ -792,8 +790,8 @@ fn perform(
             Action::CopyCode => {
                 if let Some(lobby) = &status.lobby {
                     menu.notice = Some(match clipboard.set_text(lobby.code.clone()) {
-                        Ok(()) => (loc.t("lobby.code_copied").to_owned(), false),
-                        Err(_) => (loc.t("lobby.clipboard_unavailable").to_owned(), true),
+                        Ok(()) => ("lobby.code_copied".into(), false),
+                        Err(_) => ("lobby.clipboard_unavailable".into(), true),
                     });
                 }
             }
@@ -807,14 +805,14 @@ fn perform(
             Action::ExportCrash => match crash.export() {
                 Ok(message) => {
                     menu.dialog = None;
-                    menu.notice = Some((loc.notice(&message), false));
+                    menu.notice = Some((message, false));
                 }
-                Err(message) => menu.notice = Some((loc.notice(&message), true)),
+                Err(message) => menu.notice = Some((message, true)),
             },
             Action::DiscardCrash => {
                 crash.discard();
                 menu.dialog = None;
-                menu.notice = Some((loc.t("dialog.crash_discarded").to_owned(), false));
+                menu.notice = Some(("dialog.crash_discarded".into(), false));
             }
             Action::Quit => {
                 if status.connected() || status.connecting() || hosted.is_running() {
@@ -885,7 +883,6 @@ fn start_hosted_server(
     menu: &mut Menu,
     form: &MenuForm,
     catalog: &MapCatalog,
-    loc: &Localization,
 ) -> Option<HostedServerInfo> {
     let setup = menu
         .host_map
@@ -898,12 +895,14 @@ fn start_hosted_server(
         menu.host_fog,
     ) {
         Ok(info) => {
-            let addr = info.bind_addr.to_string();
-            menu.notice = Some((loc.fmt("host.started_notice", &[("addr", &addr)]), false));
+            menu.notice = Some((
+                Notice::new("host.started_notice").arg("addr", info.bind_addr),
+                false,
+            ));
             Some(info)
         }
         Err(error) => {
-            menu.notice = Some((loc.notice(&error), true));
+            menu.notice = Some((error, true));
             None
         }
     }
@@ -992,14 +991,13 @@ fn follow_session(
     library: Res<Library>,
     mut menu: ResMut<Menu>,
     mut settings: ResMut<Settings>,
-    loc: Res<Localization>,
     mut last_message: Local<Notice>,
 ) {
     if status.is_changed() {
         if *last_message != status.message {
             last_message.clone_from(&status.message);
             if !status.message.is_empty() {
-                menu.notice = Some((loc.notice(&status.message), status.error));
+                menu.notice = Some((status.message.clone(), status.error));
             }
         }
         if let Server::Connected { url } = &status.server
@@ -1304,14 +1302,16 @@ fn restore_focus(
 fn update_notice(
     menu: Res<Menu>,
     status: Res<SessionStatus>,
+    loc: Res<Localization>,
+    added: Query<(), Added<NoticeText>>,
     mut notices: Query<(&mut Text, &mut TextColor), With<NoticeText>>,
 ) {
-    if !menu.is_changed() && !status.is_changed() {
+    if !menu.is_changed() && !status.is_changed() && !loc.is_changed() && added.is_empty() {
         return;
     }
     let (message, color) = match &menu.notice {
-        Some((message, true)) => (message.clone(), widgets::DANGER),
-        Some((message, false)) => (message.clone(), widgets::INK_MUTED),
+        Some((message, true)) => (loc.notice(message), widgets::DANGER),
+        Some((message, false)) => (loc.notice(message), widgets::INK_MUTED),
         None => (String::new(), widgets::INK_MUTED),
     };
     for (mut text, mut ink) in &mut notices {
