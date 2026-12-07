@@ -148,7 +148,10 @@ mod tests {
         let mut link = Link::focused("old", "Player");
         assert_eq!(link.update("Player", "old"), Sync::Idle);
         assert_eq!(link.update("Player", "Player"), Sync::Idle);
-        assert_eq!(link.update("Player", "PlayerA"), Sync::ToField("PlayerA".into()));
+        assert_eq!(
+            link.update("Player", "PlayerA"),
+            Sync::ToField("PlayerA".into())
+        );
     }
 
     #[test]
@@ -165,7 +168,10 @@ mod tests {
 
     #[test]
     fn clearing_the_field_deletes_the_selection() {
-        assert!(matches!(replace_edits(""), [TextEdit::SelectAll, TextEdit::Delete]));
+        assert!(matches!(
+            replace_edits(""),
+            [TextEdit::SelectAll, TextEdit::Delete]
+        ));
         assert!(matches!(
             replace_edits("Ann"),
             [TextEdit::SelectAll, TextEdit::Insert(text)] if text == "Ann"

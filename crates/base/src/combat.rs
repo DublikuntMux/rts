@@ -12,8 +12,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    IVec2, PlayerId, Sim, TILE, Unit, UnitId, UnitKind, movement::MoveOrder, rules::Weapon, tile_of,
-    visibility::tile_in_sight,
+    IVec2, PlayerId, Sim, TILE, Unit, UnitId, UnitKind, movement::MoveOrder, rules::Weapon,
+    tile_of, visibility::tile_in_sight,
 };
 
 /// Squared distance between two world positions, without overflow.

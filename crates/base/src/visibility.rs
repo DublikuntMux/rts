@@ -478,7 +478,9 @@ impl PlayerKnowledge {
             .filter(|volley| {
                 let target = sim.rules().unit(volley.target_kind).footprint;
                 self.fog.sees(volley.from)
-                    && self.fog.sees_footprint(Footprint::around(volley.to, target))
+                    && self
+                        .fog
+                        .sees_footprint(Footprint::around(volley.to, target))
             })
             .map(|volley| Volley {
                 shooter: UnitId(self.units.observe(volley.shooter)),
