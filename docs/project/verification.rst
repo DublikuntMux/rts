@@ -9,6 +9,16 @@ device.
 CLI server, GUI server hosting, and tactical RTS UI
 ---------------------------------------------------
 
+**Android restart after quitting (2026-12-07).** Prokhor's crash report
+showed a second ``android_main`` in the same process failing with
+``RecreationAttempt`` shortly after a language change. On the x86_64 emulator
+a debug APK switched the language to Ukrainian without a crash, kept the
+process across backgrounding, an appearance change, and an app locale change,
+and after **Quit** its process died within half a second; the next launch
+started a new process without a crash report. Android-target clippy passed.
+The original trigger on Prokhor's phone was not reproduced, and no physical
+device was used.
+
 **Android text fields (2026-12-07).** Client tests check that keyboard text
 replaces the field, that field changes from filters or hardware keys go back
 to the keyboard, and that clearing the text deletes the selection. A debug APK

@@ -112,7 +112,11 @@ The Android activity runs in the package's ``:game`` process. Winit can
 create only one event loop per process, and Bevy keeps the original Android
 activity handle for that process. The activity handles known Android
 configuration changes in place and terminates its game process on destruction.
-The next launch gets a fresh event loop. Saves, settings, and replays still use
+When the game loop ends, by **Quit** or a panic, ``rts_android`` exits the
+process itself: ``android-activity`` would only finish the activity, and a
+relaunch before Android destroyed it would reuse the process and fail with
+``RecreationAttempt``. The next launch gets a fresh event loop, and a crash
+report keeps the original panic. Saves, settings, and replays still use
 the package's app-private storage.
 
 Pure Rust

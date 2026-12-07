@@ -301,6 +301,10 @@ Android text fields
    The on-screen keyboard edits the player name, server address, and invite
    code. Typing goes through the field's filters and length limit.
 
+Android restart after quitting
+   Quitting or a crash ends the game process, so reopening the game right
+   away, such as after changing the language, no longer fails to restart.
+
 Upcoming
 --------
 

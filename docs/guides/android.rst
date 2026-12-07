@@ -86,8 +86,8 @@ The activity
 * Runs in sensor landscape and handles known configuration changes in place,
   including locale, rotation, and keyboard changes.
 * Uses one activity in a dedicated game process. If Android destroys the
-  activity, its process exits so the next launch can create a fresh native
-  event loop.
+  activity, or the game quits or panics, its process exits so the next launch
+  can create a fresh native event loop.
 * On Android 17 (API 37) and newer, requests the *Nearby devices* local
   network permission (``ACCESS_LOCAL_NETWORK``).
 
