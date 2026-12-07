@@ -383,7 +383,7 @@ impl Sim {
         })
     }
 
-    fn work_route_blockers(&self, player: PlayerId) -> BTreeSet<(i32, i32)> {
+    pub(crate) fn work_route_blockers(&self, player: PlayerId) -> BTreeSet<(i32, i32)> {
         let mut blockers = self.reserved_build_tiles();
         blockers.retain(|&(x, y)| self.can_target(player, tile_center(IVec2::new(x, y))));
         blockers.extend(

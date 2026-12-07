@@ -209,3 +209,28 @@ fn attackers_approach_through_the_tile_they_know_when_the_nearest_is_unexplored(
     assert!(hit);
     assert_ne!(sim.unit(soldier).unwrap().pos, center(4, 6));
 }
+
+#[test]
+fn attackers_go_around_a_building_beside_the_nearest_edge() {
+    // The enemy barracks covers (5, 3) to (6, 4), the only outside approach to tile (7, 3).
+    let mut sim = simulation(
+        r#"(kind: "barracks", owner: 1, pos: (6.0, 4.0)),
+           (kind: "soldier", owner: 0, pos: (4.5, 3.5)),"#,
+    );
+    let player = PlayerId(0);
+    let enemy = sim.headquarters(PlayerId(1)).unwrap();
+    let soldier = UnitId(3);
+    let health = sim.unit(enemy).unwrap().health();
+    sim.step_with_commands([(
+        player,
+        Command::Attack {
+            units: vec![soldier],
+            target: enemy,
+        },
+    )]);
+    let hit = (0..200).any(|_| {
+        sim.step();
+        sim.unit(enemy).unwrap().health() < health
+    });
+    assert!(hit);
+}

@@ -37,7 +37,8 @@ tiles, refuse sites over a deposit or a headquarters, and let a soldier fire
 from a diagonal corner at a headquarters it sees only through one corner
 tile. The player sees that volley, and a soldier ordered from out of range
 walks up to the headquarters and fires, also under fog when its nearest
-headquarters tile is unexplored and only another tile is known. Replay tests refuse older recordings,
+headquarters tile is unexplored and only another tile is known, and around
+an enemy barracks that blocks the nearest edge. Replay tests refuse older recordings,
 including an unknown older layout, and the library test shows the
 older-version message. The bundled
 maps, the random server layout, and AI barracks placement load and run in

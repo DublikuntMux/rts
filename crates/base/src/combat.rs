@@ -122,14 +122,22 @@ impl Sim {
             if current.is_some_and(|current| footprint.contains(tile_of(current))) {
                 continue;
             }
-            // A wide building's inner tiles are walled in, and its nearest tile may be unexplored
-            // or blocked from outside. Try covered tiles nearest first, never through the others.
-            let mut tiles: Vec<_> = footprint.tiles().collect();
-            tiles.sort_by_key(|&tile| distance_squared(unit.pos, tile * TILE + TILE / 2));
-            let outside = |tile| !footprint.contains(tile);
-            let route = tiles.into_iter().find_map(|tile| {
-                self.route_known(unit.owner, unit.pos, tile * TILE + TILE / 2, &outside)
-            });
+            let route = if footprint.side == 1 {
+                self.route_known(unit.owner, unit.pos, aim, &|_| true)
+            } else {
+                // A wide building's inner tiles are walled in, and its nearest tile may be
+                // unexplored or cut off by a neighboring building. Try covered tiles nearest
+                // first, never through the target or a known building or build site.
+                let blockers = self.work_route_blockers(unit.owner);
+                let open = |tile: IVec2| {
+                    !footprint.contains(tile) && !blockers.contains(&(tile.x, tile.y))
+                };
+                let mut tiles: Vec<_> = footprint.tiles().collect();
+                tiles.sort_by_key(|&tile| distance_squared(unit.pos, tile * TILE + TILE / 2));
+                tiles.into_iter().find_map(|tile| {
+                    self.route_known(unit.owner, unit.pos, tile * TILE + TILE / 2, &open)
+                })
+            };
             match route {
                 Some(order) => {
                     self.move_orders.insert(id, order);
