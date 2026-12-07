@@ -17,6 +17,8 @@ mod server_assets;
 mod session;
 mod settings;
 mod skirmish;
+#[cfg(any(target_os = "android", test))]
+mod soft_keyboard;
 mod storage;
 mod units;
 
@@ -88,4 +90,6 @@ fn build_app(app: &mut App, bundle: AssetBundle) {
         .init_resource::<GameFont>()
         .init_resource::<hosted_server::HostedServer>()
         .init_resource::<server_assets::ServerAssets>();
+    #[cfg(target_os = "android")]
+    app.add_plugins(soft_keyboard::SoftKeyboardPlugin);
 }

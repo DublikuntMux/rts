@@ -118,10 +118,16 @@ The menu shares the desktop pages and uses a compact rail on narrow screens.
 After a Rust panic, the next launch offers **Export report**. The exported
 file appears in Downloads with a name starting with ``rts-crash-``. The live
 log and the pending report are stored privately by the app.
+
 Tapping the server address, invite code, or player name focuses the field and
-opens the system keyboard. **Settings** offers player name, language, interface scale, and edge scrolling;
-fullscreen is controlled by the activity. **Copy code** is hidden because
-Android has no system clipboard backend.
+opens the system keyboard. ``GameActivity`` reports on-screen typing as the
+whole field text, which winit ignores, so the client mirrors that text into the
+focused field each frame and sends field changes, such as filtered characters
+or hardware keys, back to the keyboard.
+
+**Settings** offers player name, language, interface scale, and edge
+scrolling; fullscreen is controlled by the activity. **Copy code** is hidden
+because Android has no system clipboard backend.
 
 Check without a device
 ----------------------

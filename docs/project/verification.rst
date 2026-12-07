@@ -9,6 +9,14 @@ device.
 CLI server, GUI server hosting, and tactical RTS UI
 ---------------------------------------------------
 
+**Android text fields (2026-12-07).** Client tests check that keyboard text
+replaces the field, that field changes from filters or hardware keys go back
+to the keyboard, and that clearing the text deletes the selection. A debug APK
+on the x86_64 emulator (Android, Medium Phone) focused **Player name**, sent
+typed text through the input method, and showed ``PlayerAnn`` in the field;
+logcat showed the keyboard starting from the field's current text. Not run on
+a physical device or with a non-Latin keyboard.
+
 **Multi-tile buildings (2026-12-07).** ``Footprint`` unit tests cover
 centering for one-, two-, and three-tile squares, edge neighbors in their
 original order, and overlap. Simulation tests reject a unit placed inside a

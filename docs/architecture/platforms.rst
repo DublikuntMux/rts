@@ -65,6 +65,8 @@ Where platform code lives
      - Android crash report export to shared Downloads through MediaStore.
    * - ``menu/pages.rs`` and ``settings.rs``
      - Platform visibility for clipboard and fullscreen.
+   * - ``soft_keyboard.rs``
+     - Android on-screen keyboard text for the focused text field.
    * - ``crates/android``
      - The only crate with ``android-game-activity``.
 

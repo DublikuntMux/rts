@@ -297,6 +297,10 @@ Animated rally flag
    A selected producer's rally point shows the artist's waving flag in the
    owner's color instead of a line drawing.
 
+Android text fields
+   The on-screen keyboard edits the player name, server address, and invite
+   code. Typing goes through the field's filters and length limit.
+
 Upcoming
 --------
 
