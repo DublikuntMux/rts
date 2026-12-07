@@ -293,6 +293,10 @@ Multi-tile buildings
    replay version 10 carry the change; older recordings are refused with an
    explanation.
 
+Animated rally flag
+   A selected producer's rally point shows the artist's waving flag in the
+   owner's color instead of a line drawing.
+
 Upcoming
 --------
 

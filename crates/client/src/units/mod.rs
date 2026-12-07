@@ -137,10 +137,6 @@ fn unit_scene(id: UnitId, sprite: Sprite, anchor: Anchor, placement: Placement) 
 }
 
 /// Spawns, moves, and despawns unit entities to match the simulation.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one pass keeps every unit visual in step with the simulation"
-)]
 fn sync_units(
     mut commands: Commands,
     game: Res<Match>,

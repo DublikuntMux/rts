@@ -161,7 +161,7 @@ Textures and fonts
   are assembled into one texture array. See :doc:`rendering`.
 * Unit sprites load through the unit rules' required ``sprite`` paths when
   their first unit appears. Images are shared by kind; see :doc:`rendering`.
-* Squad skins and their team masks load through
+* Squad skins, their team masks, and the rally flag load through
   ``units::load_pixel_art``: nearest filtering when enlarged, linear when
   reduced. Other images use the global nearest sampler.
 * ``GameFont`` loads ``fonts/Exo2.ttf`` at startup. Bevy's built-in font is
@@ -228,6 +228,9 @@ with nearest-neighbour scaling, so every art pixel is a crisp square block.
   the jacket and helmet palette colors (68, 82, 69), (75, 91, 64), and
   (39, 46, 34). Regenerate it the same way when the art changes. See
   :doc:`rendering` for drawing and sampling.
+* **Rally flag** ``rally-flag.png`` is a strip of 15 grayscale 64×64 frames
+  of a waving flag on a pole, with the pole's foot centered on column 23 of
+  the bottom row. It is tinted by the player color.
 
 Localization and server-synced assets
 -------------------------------------

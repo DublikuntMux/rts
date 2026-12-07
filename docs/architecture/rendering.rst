@@ -2,10 +2,10 @@ Rendering
 =========
 
 The client draws three layers: a terrain tilemap, unit visuals, and combat
-effects, plus gizmos for selection. Everything is derived from the simulation;
-nothing drawn feeds back into it. Code lives in ``crates/client/src/map.rs``,
-``units/mod.rs``, ``units/layout.rs``, ``units/motion.rs``, and
-``effects.rs``.
+effects, plus gizmos for selection and a rally flag. Everything is derived
+from the simulation; nothing drawn feeds back into it. Code lives in
+``crates/client/src/map.rs``, ``units/mod.rs``, ``units/layout.rs``,
+``units/motion.rs``, ``effects.rs``, and ``rally_flag.rs``.
 
 Local presentation settings live in ``assets/data/client.graphics.ron`` and
 are installed as the ``Graphics`` resource before the main menu opens. Player
@@ -164,7 +164,7 @@ The pose holds when playback pauses and returns to frame zero during travel.
 Squad bounds, distant rectangles, and HUD portraits, which use the rules
 sprite, keep their existing behavior.
 
-Skins load through ``load_pixel_art`` with a nearest
+Skins and the rally flag load through ``load_pixel_art`` with a nearest
 magnification filter and a linear minification filter. Enlarged, every art
 pixel stays a hard-edged block. At camera scale 1 a rifleman art pixel is
 0.94 screen pixels, and zooming out shrinks it further. There, nearest
@@ -293,3 +293,17 @@ Gizmos
 Gizmo sizes are multiplied by the camera scale so they keep a constant size on
 screen.
 
+Rally flag
+----------
+
+``rally_flag.rs`` plants an animated flag
+(``textures/units/rally-flag.png``) at the rally point of each selected
+headquarters or barracks. Rally points are private, so only their owner sees
+the flag. Producers that share a point share one flag. The strip has 15
+grayscale 64×64 frames and loops at 10 frames per second on the match's
+virtual clock, so it waves continuously and stops while the pause menu
+freezes time. The player color multiplies it, which turns the white emblem
+into the team color. One art pixel is one world pixel, and the pole's foot,
+column 23 of the bottom row, stands on the point. The flag draws at
+z = 0.75, above resource deposits and below units. A strip that does not
+divide into 15 frames draws nothing.

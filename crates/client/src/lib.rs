@@ -12,6 +12,7 @@ mod map;
 mod menu;
 mod pause_menu;
 mod preview;
+mod rally_flag;
 mod server_assets;
 mod session;
 mod settings;
@@ -71,6 +72,7 @@ fn build_app(app: &mut App, bundle: AssetBundle) {
             GamePlugin,
             MapPlugin,
             UnitsPlugin,
+            rally_flag::RallyFlagPlugin,
             effects::EffectsPlugin,
             RtsCameraPlugin,
             SelectionPlugin,

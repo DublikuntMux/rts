@@ -22,6 +22,18 @@ maps, the random server layout, and AI barracks placement load and run in
 the existing skirmish, AI, and replay suites. A rendered match was not
 inspected.
 
+**Animated rally flag (2026-12-07).** A client test selects the local
+headquarters and an enemy one, both with rally points, and checks that only
+the local flag appears: planted at the point with the pole-foot anchor, in
+the player color, 64 world pixels square, and stepping through all 15
+frames in a loop at 100 ms per frame. It also checks that nothing draws
+before the strip loads or when the strip does not divide into 15 frames, and
+that the flag disappears on deselection. A second test checks the bundled
+strip's size, grayscale opaque pixels, and pole foot. The temporary
+screenshot harness from the rifleman entry below drew a selected barracks's
+flag in the running game at camera scales 1 and 0.45. All workspace tests,
+strict clippy, and the docs build passed. Not run on Android.
+
 **Rifleman pixel art (2026-12-07).** The artist's three rifleman strips
 replace the generated placeholder skins. Graphics tests reject empty mask
 paths and nonpositive or nonfinite heights. Client tests check the bundled

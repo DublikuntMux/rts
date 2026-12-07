@@ -765,9 +765,6 @@ fn draw_selection(
                     style.color,
                 );
             }
-            if let Some(target) = game.view.rally_point(visual.0) {
-                draw_rally_flag(&mut gizmos, to_world(target), projection.scale, style.color);
-            }
         }
     }
     let view = ScreenView::new(
@@ -813,14 +810,6 @@ fn draw_selection(
         gizmos.circle_2d(position, style.marker_radius * projection.scale, color);
         gizmos.cross_2d(position, style.marker_cross_size * projection.scale, color);
     }
-}
-
-fn draw_rally_flag(gizmos: &mut Gizmos, point: Vec2, scale: f32, color: Color) {
-    let pole = point + Vec2::Y * (16.0 * scale);
-    let tip = pole + Vec2::new(10.0, -4.0) * scale;
-    let bottom = pole - Vec2::Y * (8.0 * scale);
-    gizmos.line_2d(point, pole, color);
-    gizmos.linestrip_2d([pole, tip, bottom], color);
 }
 
 fn placement_preview(pointer: &PointerState, window: &Window, view: &ScreenView) -> Option<SimPos> {
