@@ -22,6 +22,25 @@ maps, the random server layout, and AI barracks placement load and run in
 the existing skirmish, AI, and replay suites. A rendered match was not
 inspected.
 
+**Rifleman pixel art (2026-12-07).** The artist's three rifleman strips
+replace the generated placeholder skins. Graphics tests reject empty mask
+paths and nonpositive or nonfinite heights. Client tests check the bundled
+strips and masks: every frame has transparent and opaque pixels, each mask
+matches its image's size and is opaque only where the art is, and every
+frame's figure fits inside the squad cell and fills at least 98% of its
+height. Rendering tests check the untinted body and the mask in the player
+color over the same frame, the frame height, bottom-center anchoring at the
+cell's bottom edge, and the golden-ratio phase spread. They also check
+poses through playback, travel, and seeks, and the fallback to the tinted
+rules sprite with a hidden mask for a malformed strip or a mismatched mask.
+A team-color preview rendered offline from the masks showed blue, red,
+yellow, and green teams with the face, shirt, trousers, rifle, and boots
+unchanged. A temporary screenshot harness, not committed, started the
+running game on Linux (Vulkan, GTX 1650) with blue and red squads. At camera
+scales 1 and 0.45 they were crisp when enlarged, without dropped outline
+pixels at scale 1. All workspace tests and strict clippy passed. Shimmer during long
+camera pans at far zoom was not checked frame by frame. Not run on Android.
+
 **Rifleman skin prototype.** Graphics tests validate the optional skin
 configuration. Client rendering tests check the three variants, strip frame
 geometry, frozen playback poses, frame zero during travel, and pose and

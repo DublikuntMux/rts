@@ -161,6 +161,9 @@ Textures and fonts
   are assembled into one texture array. See :doc:`rendering`.
 * Unit sprites load through the unit rules' required ``sprite`` paths when
   their first unit appears. Images are shared by kind; see :doc:`rendering`.
+* Squad skins and their team masks load through
+  ``units::load_pixel_art``: nearest filtering when enlarged, linear when
+  reduced. Other images use the global nearest sampler.
 * ``GameFont`` loads ``fonts/Exo2.ttf`` at startup. Bevy's built-in font is
   disabled. Menu widgets resolve the same font path through scene templates
   when they spawn.
@@ -186,7 +189,9 @@ with nearest-neighbour scaling, so every art pixel is a crisp square block.
   dark. Workers are squat tracked machines, soldiers are upright riflemen, and
   scouts are slim lone troopers in a peaked cap with binoculars raised, so all
   three read apart by silhouette at gameplay scale. Sprite sizes follow
-  roughly 2.5 to 3 screen pixels per art pixel at camera scale 1:
+  roughly 2.5 to 3 screen pixels per art pixel at camera scale 1. The rules
+  ``soldier.png`` still follows this convention; it is the HUD portrait and
+  the stand-in while skins load.
 
   .. list-table::
      :header-rows: 1
@@ -210,6 +215,19 @@ with nearest-neighbour scaling, so every art pixel is a crisp square block.
      * - ``barracks.png``
        - 64×64, ×4
        - 256×256
+
+* **Rifleman skins** are the exception: hand-drawn full-color pixel art,
+  one art pixel per texel, with no partial alpha. Each is a horizontal strip
+  of 30 frames of 64×64, an idle loop in which the rifleman raises a
+  cigarette and smokes. The figure fills rows 3 to 63 and columns 18 to 48,
+  with the feet on the bottom row. ``rifleman.png``, ``rifleman-card.png``
+  (helmet badge), and ``rifleman-beard.png`` (grey beard) are versions of
+  the same soldier. Each ``*-team.png`` mask has the same layout and is
+  opaque only on the jacket and helmet, in gray levels scaled so the
+  jacket's main tone is 0.8. A mask was generated from its art by selecting
+  the jacket and helmet palette colors (68, 82, 69), (75, 91, 64), and
+  (39, 46, 34). Regenerate it the same way when the art changes. See
+  :doc:`rendering` for drawing and sampling.
 
 Localization and server-synced assets
 -------------------------------------

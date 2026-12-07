@@ -134,13 +134,45 @@ cell stays empty. Soldiers inherit the root transform, so tile packing and
 movement smoothing move and scale the formation as one piece, and selection
 still hits the unit's bounds.
 
-The ordinary rifle squad has three soldier skins. The visible unit ID and
-soldier slot choose a stable skin, with a row offset to mix the skins across
-ranks. Shared image handles stay loaded for the match. A skin with an idle
-strip takes its pose from the viewed tick, with a phase offset per soldier.
-It holds its pose when playback pauses and uses the resting frame during
-travel. Squad bounds, player tint, distant rectangles, and HUD portraits
-keep their existing behavior.
+The ordinary rifle squad has three soldier skins: the artist's full-color
+rifleman, a variant with a helmet badge, and a grey-bearded variant. The
+visible unit ID and soldier slot choose a stable skin, with a row offset to
+mix the skins across ranks. Shared image handles stay loaded for the match.
+
+Each soldier sprite is anchored at the bottom center of its cell, so the
+feet stay on the cell's bottom edge whatever the frame shape. The rifleman
+frames are 64×64 with the figure in rows 3 to 63. The skin's ``height``
+draws the frame 1.049 cells tall, so the figure is as tall as the cell, as
+the old 2:3 riflemen were. The frame's transparent margins overhang the
+cell. The figure itself stays inside the cell, so squads still pack within
+their bounds.
+
+The skins are full color. They are drawn untinted, and a child ``TeamMask``
+sprite draws the skin's team mask over them in the player color: the jacket
+and helmet carry the team color, while the face, shirt, trousers, rifle, and
+boots keep their own. The masks were made from the art's jacket and helmet
+colors, with shading kept. Until the image and its same-size mask have
+loaded, or if either is malformed, the soldier shows the tinted rules sprite
+and the mask hides.
+
+An idle strip takes its pose from the viewed tick. The riflemen smoke
+through 30 frames at 3 ticks per frame, about 6.7 frames per second, so a
+loop lasts 4.5 seconds. Each soldier's phase adds the unit ID, its rank, and
+a golden-ratio step per slot (``slot × frames × 89 / 144``). Neighbours
+therefore start far apart in the loop and a squad does not smoke in sync.
+The pose holds when playback pauses and returns to frame zero during travel.
+Squad bounds, distant rectangles, and HUD portraits, which use the rules
+sprite, keep their existing behavior.
+
+Skins load through ``load_pixel_art`` with a nearest
+magnification filter and a linear minification filter. Enlarged, every art
+pixel stays a hard-edged block. At camera scale 1 a rifleman art pixel is
+0.94 screen pixels, and zooming out shrinks it further. There, nearest
+sampling would drop whole rows and columns and make one-pixel outlines and
+buttons flicker as squads move. Linear sampling blends neighbouring texels
+instead. The textures have no mipmaps, so beyond about 2× reduction some
+aliasing remains, but sprites are small then and switch to rectangles below
+12 pixels per tile. Other sprites keep the global nearest sampler.
 
 Tile groups
 -----------
@@ -260,3 +292,4 @@ Gizmos
 
 Gizmo sizes are multiplied by the camera scale so they keep a constant size on
 screen.
+

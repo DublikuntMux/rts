@@ -3,7 +3,12 @@
 mod layout;
 mod motion;
 
-use bevy::{platform::collections::HashMap, prelude::*, sprite::Anchor};
+use bevy::{
+    image::{ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
+    platform::collections::HashMap,
+    prelude::*,
+    sprite::Anchor,
+};
 use rts_assets::{Graphics, SoldierIdle};
 use rts_base::{SquadGrid, Unit, UnitDef, UnitId, UnitKind};
 
@@ -23,6 +28,8 @@ use crate::{
 const UNIT_Z: f32 = 1.0;
 /// Soldiers draw just above their unit's transparent root.
 const SOLDIER_Z: f32 = 0.01;
+/// Team masks draw just above their soldier.
+const TEAM_MASK_Z: f32 = 0.001;
 
 #[derive(Component, Clone)]
 pub struct UnitVisual(pub UnitId);
@@ -56,7 +63,33 @@ struct UnitVisuals {
     motion: HashMap<UnitId, UnitMotion>,
     layout: UnitLayout,
     /// Child sprites of multi-soldier units, by squad slot.
-    soldiers: HashMap<UnitId, Vec<Entity>>,
+    soldiers: HashMap<UnitId, Vec<SoldierSprites>>,
+}
+
+/// A soldier's sprite and the optional team-color overlay drawn as its child.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SoldierSprites {
+    body: Entity,
+    team_mask: Option<Entity>,
+}
+
+/// Marks the player-tinted overlay of a full-color soldier skin.
+#[derive(Component)]
+struct TeamMask;
+
+/// Pixel art keeps hard texel edges when enlarged. Reduced, it averages neighbouring
+/// texels instead of dropping some of them, which would make one-pixel outlines flicker.
+pub fn load_pixel_art(assets: &AssetServer, path: String) -> Handle<Image> {
+    assets
+        .load_builder()
+        .with_settings(|settings: &mut ImageLoaderSettings| {
+            settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                mag_filter: ImageFilterMode::Nearest,
+                min_filter: ImageFilterMode::Linear,
+                ..ImageSamplerDescriptor::nearest()
+            });
+        })
+        .load(path)
 }
 
 /// One soldier's place in the ranks, relative to its unit's visual root.
@@ -120,8 +153,8 @@ fn sync_units(
     server_assets: Option<Res<ServerAssets>>,
     textures: Res<Assets<Image>>,
     detail: Res<ZoomDetail>,
-    mut sprites: Query<(&mut Transform, &mut Sprite, &mut Anchor), Without<SoldierVisual>>,
-    mut soldier_sprites: Query<(&SoldierVisual, &mut Sprite, &mut Visibility)>,
+    mut sprites: RootQuery,
+    mut soldier_sprites: (SoldierQuery, TeamMaskQuery),
 ) {
     let UnitVisuals {
         entities,
@@ -171,6 +204,7 @@ fn sync_units(
             detail: detail.0,
             tick,
             traveling: motion.is_traveling(position, tick, now, tick_seconds, status.stopped),
+            player: graphics.player_color(unit.owner.0),
         });
         let player = graphics.player_color(unit.owner.0);
         let RootStyle {
@@ -182,15 +216,7 @@ fn sync_units(
         if let Some(&entity) = entities.get(&id) {
             if let Ok((mut transform, mut sprite, mut current_anchor)) = sprites.get_mut(entity) {
                 *transform = placement_transform(placement);
-                if sprite.image != desired_image {
-                    sprite.image = desired_image;
-                }
-                if sprite.color != desired_color {
-                    sprite.color = desired_color;
-                }
-                if sprite.custom_size != Some(size) {
-                    sprite.custom_size = Some(size);
-                }
+                update_sprite(&mut sprite, &desired_image, None, size, desired_color);
                 current_anchor.set_if_neq(anchor);
             }
             if let (Some(squad), Some(children)) = (&squad, soldiers.get(&id)) {
@@ -216,7 +242,7 @@ fn sync_units(
                     &definition.sprite,
                 )
             });
-            soldiers.insert(id, squad.spawn(&mut commands, entity, player, variants));
+            soldiers.insert(id, squad.spawn(&mut commands, entity, variants));
         }
         entities.insert(id, entity);
     }
@@ -244,8 +270,13 @@ fn load_squad_skins(
         .squad_skins(sprite)
         .iter()
         .map(|skin| SoldierVisual {
-            image: assets.load(skin.image.clone()),
+            image: load_pixel_art(assets, skin.image.clone()),
+            team_mask: skin
+                .team_mask
+                .clone()
+                .map(|mask| load_pixel_art(assets, mask)),
             idle: skin.idle,
+            height: skin.height,
         })
         .collect()
 }
@@ -254,7 +285,56 @@ fn load_squad_skins(
 #[derive(Component, Clone)]
 struct SoldierVisual {
     image: Handle<Image>,
+    team_mask: Option<Handle<Image>>,
     idle: Option<SoldierIdle>,
+    height: Option<f32>,
+}
+
+impl SoldierVisual {
+    const fn plain(image: Handle<Image>) -> Self {
+        Self {
+            image,
+            team_mask: None,
+            idle: None,
+            height: None,
+        }
+    }
+}
+
+type RootQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut Transform,
+        &'static mut Sprite,
+        &'static mut Anchor,
+    ),
+    (Without<SoldierVisual>, Without<TeamMask>),
+>;
+type SoldierQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static SoldierVisual,
+        &'static mut Sprite,
+        &'static mut Visibility,
+    ),
+>;
+type TeamMaskQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Sprite, &'static mut Visibility),
+    (With<TeamMask>, Without<SoldierVisual>),
+>;
+
+/// How one soldier is drawn this frame.
+struct SoldierStyle<'s> {
+    image: &'s Handle<Image>,
+    rect: Option<Rect>,
+    size: Vec2,
+    color: Color,
+    /// The overlay to show in the player color, if the skin has one and it is ready.
+    team_mask: Option<&'s Handle<Image>>,
 }
 
 /// Size, anchor, image, and tint of a unit's root sprite.
@@ -305,6 +385,7 @@ struct Squad<'a> {
     detail: bool,
     tick: u32,
     traveling: bool,
+    player: Color,
 }
 
 impl Squad<'_> {
@@ -312,17 +393,13 @@ impl Squad<'_> {
         &self,
         commands: &mut Commands,
         root: Entity,
-        color: Color,
         skins: &[SoldierVisual],
-    ) -> Vec<Entity> {
+    ) -> Vec<SoldierSprites> {
         (0..self.unit.soldiers.len())
             .map(|index| {
                 let soldier_slot = slot(index);
                 let visual = if skins.is_empty() {
-                    SoldierVisual {
-                        image: self.base_image.clone(),
-                        idle: None,
-                    }
+                    SoldierVisual::plain(self.base_image.clone())
                 } else {
                     let squad_offset =
                         usize::try_from(self.id.0).expect("unit IDs fit usize") % skins.len();
@@ -330,74 +407,111 @@ impl Squad<'_> {
                     let variant = (squad_offset + index + usize::from(rank)) % skins.len();
                     skins[variant].clone()
                 };
-                let (center, cell) = soldier_cell(self.bounds, self.grid, soldier_slot);
-                let (image, rect, size) = self.sprite_style(&visual, cell, soldier_slot);
+                let (foot, cell) = soldier_foot(self.bounds, self.grid, soldier_slot);
+                let style = self.sprite_style(&visual, cell, soldier_slot);
                 let sprite = Sprite {
-                    image: image.clone(),
-                    color,
-                    custom_size: Some(size),
-                    rect,
+                    image: style.image.clone(),
+                    color: style.color,
+                    custom_size: Some(style.size),
+                    rect: style.rect,
                     ..default()
                 };
-                commands
+                let mask = visual.team_mask.as_ref().map(|mask| {
+                    (
+                        TeamMask,
+                        Sprite {
+                            image: mask.clone(),
+                            color: self.player,
+                            custom_size: Some(style.size),
+                            rect: style.rect,
+                            ..default()
+                        },
+                        Anchor::BOTTOM_CENTER,
+                        Transform::from_xyz(0.0, 0.0, TEAM_MASK_Z),
+                        team_mask_visibility(&style),
+                    )
+                });
+                let body = commands
                     .spawn((
-                        visual,
                         sprite,
-                        Transform::from_translation(center.extend(SOLDIER_Z)),
+                        Anchor::BOTTOM_CENTER,
+                        Transform::from_translation(foot.extend(SOLDIER_Z)),
                         soldier_visibility(self.unit, index, self.detail),
                         ChildOf(root),
                     ))
-                    .id()
+                    .id();
+                let team_mask = mask.map(|mask| commands.spawn((mask, ChildOf(body))).id());
+                commands.entity(body).insert(visual);
+                SoldierSprites { body, team_mask }
             })
             .collect()
     }
 
     fn update(
         &self,
-        soldiers: &[Entity],
-        sprites: &mut Query<(&SoldierVisual, &mut Sprite, &mut Visibility)>,
+        soldiers: &[SoldierSprites],
+        (sprites, masks): &mut (SoldierQuery, TeamMaskQuery),
     ) {
-        for (index, &soldier) in soldiers.iter().enumerate() {
-            if let Ok((visual, mut sprite, mut visibility)) = sprites.get_mut(soldier) {
-                let visible = soldier_visibility(self.unit, index, self.detail);
-                visibility.set_if_neq(visible);
-                if visible == Visibility::Hidden {
-                    continue;
-                }
-                let soldier_slot = slot(index);
-                let (_, cell) = soldier_cell(self.bounds, self.grid, soldier_slot);
-                let (image, rect, size) = self.sprite_style(visual, cell, soldier_slot);
-                if &sprite.image != image {
-                    sprite.image = image.clone();
-                }
-                if sprite.custom_size != Some(size) {
-                    sprite.custom_size = Some(size);
-                }
-                if sprite.rect != rect {
-                    sprite.rect = rect;
+        for (index, soldier) in soldiers.iter().enumerate() {
+            let Ok((visual, mut sprite, mut visibility)) = sprites.get_mut(soldier.body) else {
+                continue;
+            };
+            let visible = soldier_visibility(self.unit, index, self.detail);
+            visibility.set_if_neq(visible);
+            if visible == Visibility::Hidden {
+                continue;
+            }
+            let soldier_slot = slot(index);
+            let (_, cell) = soldier_foot(self.bounds, self.grid, soldier_slot);
+            let style = self.sprite_style(visual, cell, soldier_slot);
+            update_sprite(
+                &mut sprite,
+                style.image,
+                style.rect,
+                style.size,
+                style.color,
+            );
+            if let Some(Ok((mut mask, mut mask_visibility))) =
+                soldier.team_mask.map(|entity| masks.get_mut(entity))
+            {
+                mask_visibility.set_if_neq(team_mask_visibility(&style));
+                if let Some(image) = style.team_mask {
+                    update_sprite(&mut mask, image, style.rect, style.size, self.player);
                 }
             }
         }
     }
 
+    /// A skin draws once its strip divides into frames and its team mask, if any, has
+    /// loaded with the same size. Until then the tinted rules sprite stands in.
     fn sprite_style<'s>(
         &'s self,
         visual: &'s SoldierVisual,
         cell: UnitBounds,
         slot: u8,
-    ) -> (&'s Handle<Image>, Option<Rect>, Vec2) {
-        let size = self
-            .textures
-            .get(&visual.image)
-            .map(Image::size)
-            .filter(|size| {
-                visual.idle.is_none_or(|idle| {
-                    size.x > 0 && size.y > 0 && size.x.is_multiple_of(u32::from(idle.frames.get()))
-                })
-            });
+    ) -> SoldierStyle<'s> {
+        let size =
+            self.textures
+                .get(&visual.image)
+                .map(Image::size)
+                .filter(|size| {
+                    size.min_element() > 0
+                        && visual
+                            .idle
+                            .is_none_or(|idle| size.x.is_multiple_of(u32::from(idle.frames.get())))
+                        && visual.team_mask.as_ref().is_none_or(|mask| {
+                            self.textures.get(mask).map(Image::size) == Some(*size)
+                        })
+                });
         let Some(size) = size else {
             let base_size = self.textures.get(self.base_image).map(Image::size_f32);
-            return (self.base_image, None, cell.sprite_size(base_size));
+            return SoldierStyle {
+                image: self.base_image,
+                rect: None,
+                size: cell.sprite_size(base_size),
+                color: self.player,
+                team_mask: None,
+            };
         };
         let rect = visual.idle.map(|idle| {
             let frames = u32::from(idle.frames.get());
@@ -408,13 +522,63 @@ impl Squad<'_> {
             } else {
                 let elapsed_frames = self.tick / u32::from(idle.ticks_per_frame.get());
                 let (_, rank) = self.grid.cell(slot);
-                let phase = self.id.0 % frames + u32::from(slot) + u32::from(rank);
+                // Golden-ratio steps (89/144) spread neighbouring soldiers across the loop.
+                let spread = u32::from(slot) * frames * 89 / 144;
+                let phase = self.id.0 % frames + spread + u32::from(rank);
                 (elapsed_frames % frames + phase) % frames
             };
             URect::new(frame * width, 0, (frame + 1) * width, size.y).as_rect()
         });
-        let sprite_size = rect.map_or_else(|| size.as_vec2(), |rect| rect.size());
-        (&visual.image, rect, cell.sprite_size(Some(sprite_size)))
+        let frame = rect.map_or_else(|| size.as_vec2(), |rect| rect.size());
+        SoldierStyle {
+            image: &visual.image,
+            rect,
+            size: visual.height.map_or_else(
+                || cell.sprite_size(Some(frame)),
+                |height| frame * (height * cell.size.y / frame.y),
+            ),
+            color: if visual.team_mask.is_some() {
+                Color::WHITE
+            } else {
+                self.player
+            },
+            team_mask: visual.team_mask.as_ref(),
+        }
+    }
+}
+
+fn update_sprite(
+    sprite: &mut Sprite,
+    image: &Handle<Image>,
+    rect: Option<Rect>,
+    size: Vec2,
+    color: Color,
+) {
+    if &sprite.image != image {
+        sprite.image = image.clone();
+    }
+    if sprite.custom_size != Some(size) {
+        sprite.custom_size = Some(size);
+    }
+    if sprite.rect != rect {
+        sprite.rect = rect;
+    }
+    if sprite.color != color {
+        sprite.color = color;
+    }
+}
+
+/// Where a soldier stands: the bottom center of its cell, which every sprite is anchored to.
+fn soldier_foot(bounds: UnitBounds, grid: SquadGrid, slot: u8) -> (Vec2, UnitBounds) {
+    let (center, cell) = soldier_cell(bounds, grid, slot);
+    (center - Vec2::new(0.0, cell.size.y / 2.0), cell)
+}
+
+const fn team_mask_visibility(style: &SoldierStyle) -> Visibility {
+    if style.team_mask.is_some() {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
     }
 }
 
@@ -485,59 +649,122 @@ mod tests {
         app
     }
 
-    #[test]
-    fn required_bundled_sprites_decode_with_transparent_backgrounds() {
+    fn decode_bundled(path: &str) -> Image {
         use bevy::{
             asset::RenderAssetUsages,
-            image::{CompressedImageFormats, ImageSampler, ImageType},
+            image::{CompressedImageFormats, ImageType},
         };
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets")
+            .join(path);
+        Image::from_buffer(
+            &std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+            ImageType::Extension("png"),
+            CompressedImageFormats::NONE,
+            true,
+            ImageSampler::linear(),
+            RenderAssetUsages::MAIN_WORLD,
+        )
+        .unwrap()
+    }
+
+    /// Alpha values of one frame of a horizontal strip, row by row.
+    fn frame_alpha(image: &Image, frames: u32, frame: u32) -> Vec<Vec<u8>> {
+        let width = usize::try_from(image.width()).unwrap();
+        let frame_width = width / usize::try_from(frames).unwrap();
+        let start = usize::try_from(frame).unwrap() * frame_width;
+        let data = image.data.as_ref().unwrap();
+        data.as_chunks::<4>()
+            .0
+            .chunks_exact(width)
+            .map(|row| {
+                row[start..start + frame_width]
+                    .iter()
+                    .map(|pixel| pixel[3])
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn required_bundled_sprites_decode_with_transparent_backgrounds() {
         let rules =
             Rules::from_ron(include_str!("../../../../assets/data/core.rules.ron")).unwrap();
         let graphics =
             Graphics::from_ron(include_str!("../../../../assets/data/client.graphics.ron"))
                 .unwrap();
         let skins = graphics.squad_skins(&rules.unit(UnitKind(1)).sprite);
-        for (path, frames) in std::iter::once((rules.unit(UnitKind(0)).sprite.as_str(), 1)).chain(
-            skins.iter().map(|skin| {
-                (
-                    skin.image.as_str(),
-                    skin.idle.map_or(1, |idle| usize::from(idle.frames.get())),
-                )
+        let strips = std::iter::once((rules.unit(UnitKind(0)).sprite.as_str(), 1)).chain(
+            skins.iter().flat_map(|skin| {
+                let frames = skin.idle.map_or(1, |idle| u32::from(idle.frames.get()));
+                std::iter::once(skin.image.as_str())
+                    .chain(skin.team_mask.as_deref())
+                    .map(move |path| (path, frames))
             }),
-        ) {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../assets")
-                .join(path);
-            let image = Image::from_buffer(
-                &std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display())),
-                ImageType::Extension("png"),
-                CompressedImageFormats::NONE,
-                true,
-                ImageSampler::linear(),
-                RenderAssetUsages::MAIN_WORLD,
-            )
-            .unwrap();
-            let width = usize::try_from(image.width()).unwrap();
-            let frame_width = width / frames;
-            assert_eq!(width % frames, 0);
-            let data = image.data.unwrap();
-            let pixels = data.as_chunks::<4>().0;
+        );
+        for (path, frames) in strips {
+            let image = decode_bundled(path);
+            assert!(image.width().is_multiple_of(frames), "{path}");
             for frame in 0..frames {
-                let alpha = || {
-                    pixels
-                        .chunks_exact(width)
-                        .flat_map(|row| &row[frame * frame_width..(frame + 1) * frame_width])
-                        .map(|pixel| pixel[3])
-                };
+                let alpha = frame_alpha(&image, frames, frame);
+                let alpha = || alpha.iter().flatten();
+                assert!(alpha().any(|&alpha| alpha == 0), "{path} frame {frame}");
+                assert!(alpha().any(|&alpha| alpha == 255), "{path} frame {frame}");
+            }
+        }
+    }
+
+    #[test]
+    fn bundled_rifle_skins_stand_inside_their_cells_with_matching_team_masks() {
+        let rules =
+            Rules::from_ron(include_str!("../../../../assets/data/core.rules.ron")).unwrap();
+        let graphics =
+            Graphics::from_ron(include_str!("../../../../assets/data/client.graphics.ron"))
+                .unwrap();
+        let definition = rules.unit(UnitKind(1));
+        let (_, cell) = soldier_cell(
+            UnitBounds::from_definition(definition),
+            definition.ranks(),
+            0,
+        );
+        for skin in graphics.squad_skins(&definition.sprite) {
+            let image = decode_bundled(&skin.image);
+            let mask = decode_bundled(skin.team_mask.as_deref().unwrap());
+            assert_eq!(image.size(), mask.size());
+            let frames = skin.idle.unwrap().frames.get();
+            let frame = image.size_f32() / Vec2::new(f32::from(frames), 1.0);
+            // World units per art pixel, with the frame's bottom edge on the cell's.
+            let texel = skin.height.unwrap() * cell.size.y / frame.y;
+            let pixel = |x: usize, y: usize| {
+                Vec2::new(
+                    f32::from(u16::try_from(x).unwrap()),
+                    f32::from(u16::try_from(y).unwrap()),
+                )
+            };
+            for index in 0..u32::from(frames) {
+                let alpha = frame_alpha(&image, u32::from(frames), index);
+                let mask_alpha = frame_alpha(&mask, u32::from(frames), index);
+                let mut figure = Rect::EMPTY;
+                for (y, (row, mask_row)) in alpha.iter().zip(&mask_alpha).enumerate() {
+                    for (x, (&alpha, &mask)) in row.iter().zip(mask_row).enumerate() {
+                        assert!(mask == 0 || alpha == 255, "{} frame {index}", skin.image);
+                        if alpha > 0 {
+                            figure = figure.union_point(pixel(x, y));
+                        }
+                    }
+                }
+                let left = (figure.min.x - frame.x / 2.0) * texel;
+                let right = (figure.max.x + 1.0 - frame.x / 2.0) * texel;
+                let height = (frame.y - figure.min.y) * texel;
                 assert!(
-                    alpha().any(|alpha| alpha == 0),
-                    "{} frame {frame}",
-                    path.display()
+                    left >= -cell.size.x / 2.0 && right <= cell.size.x / 2.0,
+                    "{} frame {index}: {left}..{right}",
+                    skin.image
                 );
                 assert!(
-                    alpha().any(|alpha| alpha == 255),
-                    "{} frame {frame}",
-                    path.display()
+                    height <= cell.size.y && height > cell.size.y * 0.98,
+                    "{} frame {index}: {height}",
+                    skin.image
                 );
             }
         }
@@ -812,9 +1039,9 @@ mod tests {
                     app.world().get::<Sprite>(unit_entity).unwrap().image,
                     expected
                 );
-                for &soldier in squad.into_iter().flatten() {
+                for soldier in squad.into_iter().flatten() {
                     assert_eq!(
-                        *app.world().get::<Visibility>(soldier).unwrap(),
+                        *app.world().get::<Visibility>(soldier.body).unwrap(),
                         if detailed {
                             Visibility::Inherited
                         } else {
@@ -847,6 +1074,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one scenario follows a squad from spawn to despawn"
+    )]
     fn squads_draw_one_sprite_per_soldier_in_ranks() {
         let rules =
             Rules::from_ron(include_str!("../../../../assets/data/core.rules.ron")).unwrap();
@@ -874,23 +1105,47 @@ mod tests {
         let grid = definition.ranks();
         let cell = bounds.size / Vec2::new(f32::from(grid.columns), f32::from(grid.rows));
         let mut centers = Vec::new();
-        for (index, &soldier) in soldiers.iter().enumerate() {
+        for (index, soldier) in soldiers.iter().enumerate() {
             let (column, row) = grid.cell(slot(index));
-            assert_eq!(world.get::<ChildOf>(soldier).unwrap().parent(), root);
-            let sprite = world.get::<Sprite>(soldier).unwrap();
-            let path = std::path::Path::new(&skins[(index + usize::from(row)) % skins.len()].image);
-            let visual = world.get::<SoldierVisual>(soldier).unwrap();
-            assert_eq!(visual.image.path().unwrap().path(), path);
-            assert_eq!(sprite.custom_size, Some(cell));
+            assert_eq!(world.get::<ChildOf>(soldier.body).unwrap().parent(), root);
+            let sprite = world.get::<Sprite>(soldier.body).unwrap();
+            let skin = &skins[(index + usize::from(row)) % skins.len()];
+            let visual = world.get::<SoldierVisual>(soldier.body).unwrap();
             assert_eq!(
-                *world.get::<Visibility>(soldier).unwrap(),
+                visual.image.path().unwrap().path(),
+                std::path::Path::new(&skin.image)
+            );
+            // Until the skins load, the tinted rules sprite fills the cell.
+            assert_eq!(sprite.custom_size, Some(cell));
+            assert_eq!(sprite.color, Color::srgb(0.20, 0.45, 0.90));
+            assert_eq!(
+                *world.get::<Visibility>(soldier.body).unwrap(),
                 Visibility::Inherited
             );
-            let center = world
-                .get::<Transform>(soldier)
+            let mask = soldier.team_mask.unwrap();
+            assert_eq!(world.get::<ChildOf>(mask).unwrap().parent(), soldier.body);
+            assert_eq!(
+                world
+                    .get::<Sprite>(mask)
+                    .unwrap()
+                    .image
+                    .path()
+                    .unwrap()
+                    .path(),
+                std::path::Path::new(skin.team_mask.as_ref().unwrap())
+            );
+            assert_eq!(*world.get::<Visibility>(mask).unwrap(), Visibility::Hidden);
+            // Sprites stand on the bottom edge of their cell.
+            assert_eq!(
+                *world.get::<Anchor>(soldier.body).unwrap(),
+                Anchor::BOTTOM_CENTER
+            );
+            let foot = world
+                .get::<Transform>(soldier.body)
                 .unwrap()
                 .translation
                 .truncate();
+            let center = foot + Vec2::new(0.0, cell.y / 2.0);
             assert!(
                 Rect::from_center_size(bounds.offset, bounds.size).contains(center),
                 "{center}"
@@ -929,13 +1184,16 @@ mod tests {
             .collect();
         assert!(fallen.contains(&false), "{fallen:?}");
         app.update();
-        for (&soldier, fallen) in soldiers.iter().zip(fallen) {
+        for (soldier, fallen) in soldiers.iter().zip(fallen) {
             let expected = if fallen {
                 Visibility::Hidden
             } else {
                 Visibility::Inherited
             };
-            assert_eq!(*app.world().get::<Visibility>(soldier).unwrap(), expected);
+            assert_eq!(
+                *app.world().get::<Visibility>(soldier.body).unwrap(),
+                expected
+            );
         }
 
         app.world_mut()
@@ -944,7 +1202,8 @@ mod tests {
         app.update();
         assert!(app.world().get_entity(root).is_err());
         for soldier in soldiers {
-            assert!(app.world().get_entity(soldier).is_err());
+            assert!(app.world().get_entity(soldier.body).is_err());
+            assert!(app.world().get_entity(soldier.team_mask.unwrap()).is_err());
         }
         assert!(
             !app.world()
@@ -955,6 +1214,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one scenario follows the poses through playback, travel, seeking, and fallback"
+    )]
     fn rifle_idle_frames_follow_the_view_tick_and_reset_during_motion() {
         use bevy::{
             asset::RenderAssetUsages,
@@ -975,14 +1238,21 @@ mod tests {
         let root = visuals.entities[&UnitId(0)];
         let entities = &visuals.soldiers[&UnitId(0)];
         let (first, second) = (entities[2], entities[4]);
-        let guard = |entity| app.world().get::<SoldierVisual>(entity).unwrap().image.id();
-        let image_id = guard(first);
-        assert_eq!(image_id, guard(second));
+        let skin = |soldier: SoldierSprites| {
+            app.world()
+                .get::<SoldierVisual>(soldier.body)
+                .unwrap()
+                .clone()
+        };
+        let visual = skin(first);
+        assert_eq!(visual.image.id(), skin(second).image.id());
+        let (image_id, mask_id) = (visual.image.id(), visual.team_mask.unwrap().id());
+        // 30 frames of 4x4 pixels.
         let sheet = |width| {
             Image::new_fill(
                 Extent3d {
                     width,
-                    height: 192,
+                    height: 4,
                     depth_or_array_layers: 1,
                 },
                 TextureDimension::D2,
@@ -991,28 +1261,58 @@ mod tests {
                 RenderAssetUsages::MAIN_WORLD,
             )
         };
-        app.world_mut()
-            .resource_mut::<Assets<Image>>()
-            .insert(image_id, sheet(256))
-            .unwrap();
-        let pose = |app: &App| {
-            [first, second].map(|entity| app.world().get::<Sprite>(entity).unwrap().rect.unwrap())
+        let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+        images.insert(image_id, sheet(120)).unwrap();
+        images.insert(mask_id, sheet(120)).unwrap();
+        let sprites = |app: &App| {
+            [first, second].map(|soldier| {
+                let body = app.world().get::<Sprite>(soldier.body).unwrap().clone();
+                let mask = soldier.team_mask.unwrap();
+                let mask_visible = app.world().get::<Visibility>(mask).unwrap();
+                (
+                    body,
+                    app.world().get::<Sprite>(mask).unwrap().clone(),
+                    *mask_visible,
+                )
+            })
         };
+        let pose = |app: &App| sprites(app).map(|(body, _, _)| body.rect.unwrap());
+        let frame = |index: f32| Rect::new(index * 4.0, 0.0, index.mul_add(4.0, 4.0), 4.0);
         let position = |app: &App| app.world().get::<Transform>(root).unwrap().translation;
         let start = position(&app);
-        let rest_frame = Rect::new(0.0, 0.0, 128.0, 192.0);
-        let next_frame = Rect::new(128.0, 0.0, 256.0, 192.0);
         app.update();
-        assert_eq!(pose(&app), [rest_frame, next_frame]);
+        // Golden-ratio steps place slots 2 and 4 (second rank) 8 frames apart.
+        assert_eq!(pose(&app), [frame(7.0), frame(15.0)]);
+        let definition = app
+            .world()
+            .resource::<Match>()
+            .view
+            .rules()
+            .unit(UnitKind(1))
+            .clone();
+        let (_, cell) = soldier_cell(
+            UnitBounds::from_definition(&definition),
+            definition.ranks(),
+            0,
+        );
+        for (body, mask, mask_visible) in sprites(&app) {
+            // The full-color frame is untinted and as tall as `height` cells; its mask carries
+            // the player color over the same frame.
+            assert_eq!(body.color, Color::WHITE);
+            assert_eq!(body.custom_size, Some(Vec2::splat(1.049 * cell.size.y)));
+            assert_eq!(mask.color, Color::srgb(0.20, 0.45, 0.90));
+            assert_eq!((mask.rect, mask.custom_size), (body.rect, body.custom_size));
+            assert_eq!(mask_visible, Visibility::Inherited);
+        }
         for _ in 0..10 {
             app.world_mut().resource_mut::<Match>().step();
         }
         app.update();
-        assert_eq!(pose(&app), [next_frame, rest_frame]);
+        assert_eq!(pose(&app), [frame(10.0), frame(18.0)]);
         for _ in 0..80 {
             app.update();
         }
-        assert_eq!(pose(&app), [next_frame, rest_frame]);
+        assert_eq!(pose(&app), [frame(10.0), frame(18.0)]);
 
         let mut game = app.world_mut().resource_mut::<Match>();
         game.step_with([(
@@ -1024,7 +1324,7 @@ mod tests {
         )]);
         game.step();
         app.update();
-        assert_eq!(pose(&app), [rest_frame, rest_frame]);
+        assert_eq!(pose(&app), [frame(0.0), frame(0.0)]);
         for _ in 0..8 {
             app.update();
         }
@@ -1034,17 +1334,22 @@ mod tests {
         app.world_mut().trigger(ReplaySeeked);
         app.update();
         assert_eq!(position(&app), start);
-        assert_eq!(pose(&app), [rest_frame, next_frame]);
+        assert_eq!(pose(&app), [frame(7.0), frame(15.0)]);
 
-        app.world_mut()
-            .resource_mut::<Assets<Image>>()
-            .insert(image_id, sheet(255))
-            .unwrap();
-        app.update();
-        let fallback = app.world().get::<Sprite>(first).unwrap();
-        let base = &app.world().resource::<UnitVisuals>().images[&UnitKind(1)];
-        assert_eq!(&fallback.image, base);
-        assert_eq!(fallback.rect, None);
+        // A strip that does not divide into frames, or a mask of another size, falls back to
+        // the tinted rules sprite without its mask.
+        let base = app.world().resource::<UnitVisuals>().images[&UnitKind(1)].clone();
+        for (image, mask) in [(119, 119), (120, 116)] {
+            let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+            images.insert(image_id, sheet(image)).unwrap();
+            images.insert(mask_id, sheet(mask)).unwrap();
+            app.update();
+            let (fallback, _, mask_visible) = sprites(&app)[0].clone();
+            assert_eq!(fallback.image, base);
+            assert_eq!(fallback.rect, None);
+            assert_eq!(fallback.color, Color::srgb(0.20, 0.45, 0.90));
+            assert_eq!(mask_visible, Visibility::Hidden);
+        }
         app.world_mut()
             .resource_mut::<Match>()
             .remove_unit(UnitId(0));

@@ -25,8 +25,17 @@ pub struct Graphics {
 #[serde(deny_unknown_fields)]
 pub struct SquadSkin {
     pub image: String,
+    /// Full-color art drawn untinted, with this same-layout overlay tinted by the player color.
+    /// Without it, the whole image is tinted.
+    #[serde(default)]
+    pub team_mask: Option<String>,
     #[serde(default)]
     pub idle: Option<SoldierIdle>,
+    /// Frame height as a multiple of the soldier's cell height. The frame keeps its aspect
+    /// ratio and may overhang the cell where it is transparent. Without it, the frame fits
+    /// inside the cell.
+    #[serde(default)]
+    pub height: Option<f32>,
 }
 
 /// Consecutive equal-size frames, with the resting pose first.
@@ -127,10 +136,25 @@ impl Graphics {
             if sprite.trim().is_empty() || skins.is_empty() {
                 return Err("squad_skins entries need a sprite path and at least one skin".into());
             }
-            if skins.iter().any(|skin| skin.image.trim().is_empty()) {
+            if skins.iter().any(|skin| {
+                skin.image.trim().is_empty()
+                    || skin
+                        .team_mask
+                        .as_ref()
+                        .is_some_and(|mask| mask.trim().is_empty())
+            }) {
                 return Err(
                     format!("squad_skins for {sprite:?} contains an empty image path").into(),
                 );
+            }
+            if skins.iter().any(|skin| {
+                skin.height
+                    .is_some_and(|height| !height.is_finite() || height <= 0.0)
+            }) {
+                return Err(format!(
+                    "squad_skins for {sprite:?} contains a nonpositive or nonfinite height"
+                )
+                .into());
             }
         }
         Ok(graphics)
@@ -209,12 +233,19 @@ mod tests {
             ("textures_at: 16.0", "textures_at: 12.0"),
             ("textures_at: 16.0", "textures_at: 11.0"),
             ("padding: 4.0", "paddding: 4.0"),
-            ("frames: 2", "frames: 0"),
-            ("ticks_per_frame: 10", "ticks_per_frame: 0"),
+            ("frames: 30", "frames: 0"),
+            ("ticks_per_frame: 3", "ticks_per_frame: 0"),
             (
-                r#"image: "textures/units/soldier-field.png""#,
+                r#"image: "textures/units/rifleman-card.png""#,
                 r#"image: """#,
             ),
+            (
+                r#"team_mask: Some("textures/units/rifleman-card-team.png")"#,
+                r#"team_mask: Some("")"#,
+            ),
+            ("height: Some(1.049)", "height: Some(0.0)"),
+            ("height: Some(1.049)", "height: Some(-1.0)"),
+            ("height: Some(1.049)", "height: Some(inf)"),
         ] {
             assert!(BUNDLED.contains(from));
             assert!(

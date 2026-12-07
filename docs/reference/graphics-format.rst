@@ -42,10 +42,12 @@ The ``squad_skins`` map is optional. Unknown fields are rejected. Colors are sRG
        ),
        squad_skins: {
            "textures/units/soldier.png": [
-               (image: "textures/units/soldier.png"),
-               (image: "textures/units/soldier-field.png"),
-               (image: "textures/units/soldier-guard-idle.png",
-                idle: Some((frames: 2, ticks_per_frame: 10))),
+               (
+                   image: "textures/units/rifleman.png",
+                   team_mask: Some("textures/units/rifleman-team.png"),
+                   idle: Some((frames: 30, ticks_per_frame: 3)),
+                   height: Some(1.049),
+               ),
            ],
        },
    )
@@ -84,8 +86,23 @@ images. Each path is relative to the asset pack. Static skins omit
 gutters. Both ``frames`` and ``ticks_per_frame`` are positive integers.
 Frame zero is the resting pose used while moving. A server-provided
 replacement for the rules sprite takes priority over its local skin pool.
-The rules sprite also appears while a skin loads or when a strip cannot be
-divided into equal frames.
+
+A skin without ``team_mask`` follows the grayscale convention: the player
+color multiplies the whole image. With ``team_mask``, the image is
+full-color art drawn untinted, and the mask is drawn over it in the player
+color. The mask has the same size and frame layout as the image. It is
+opaque only where the team color goes, with gray levels for shading.
+
+``height`` is optional and must be finite and positive. It sets the frame
+height as a multiple of the soldier's cell height, keeps the frame's aspect
+ratio, and lets transparent margins overhang the cell. Without it, the frame
+fits inside the cell. Either way, a soldier stands on the bottom edge of its
+cell. The bundled riflemen use ``1.049``: their figure fills rows 3 to 63 of
+each 64-pixel frame, so it is exactly as tall as the cell.
+
+The rules sprite also appears, tinted, while a skin or its mask loads, when
+a strip cannot be divided into equal frames, or when the mask's size differs
+from the image's.
 
 Invalid or missing graphics data logs an asset loading error and keeps the
 client in its loading state. There is no hardcoded graphics fallback.

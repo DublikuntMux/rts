@@ -34,11 +34,28 @@
         textures_at: 16.0, // Restore terrain textures and unit sprites; must exceed colors_below.
     ),
     // Skins affect the individual soldiers, while squads keep the rules sprite for HUD portraits.
+    // The rifleman strips are 30 frames of 64x64 full-color art; the figure fills rows 3 to 63,
+    // so a height of 64/61 cells makes it as tall as the cell. Team masks carry the player color.
     squad_skins: {
         "textures/units/soldier.png": [
-            (image: "textures/units/soldier.png"),
-            (image: "textures/units/soldier-field.png"),
-            (image: "textures/units/soldier-guard-idle.png", idle: Some((frames: 2, ticks_per_frame: 10))),
+            (
+                image: "textures/units/rifleman.png",
+                team_mask: Some("textures/units/rifleman-team.png"),
+                idle: Some((frames: 30, ticks_per_frame: 3)),
+                height: Some(1.049),
+            ),
+            (
+                image: "textures/units/rifleman-card.png",
+                team_mask: Some("textures/units/rifleman-card-team.png"),
+                idle: Some((frames: 30, ticks_per_frame: 3)),
+                height: Some(1.049),
+            ),
+            (
+                image: "textures/units/rifleman-beard.png",
+                team_mask: Some("textures/units/rifleman-beard-team.png"),
+                idle: Some((frames: 30, ticks_per_frame: 3)),
+                height: Some(1.049),
+            ),
         ],
     },
 )

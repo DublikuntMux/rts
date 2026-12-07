@@ -280,9 +280,11 @@ Phone replay controls
    in both directions, playback, and the fog switch for full replays.
    Recent playback checkpoints limit how much history a rewind must rebuild.
 
-Rifleman skin prototype
-   Ordinary rifle squads have three cosmetic variants. Client graphics can
-   assign horizontal idle sprite strips to individual skins.
+Rifleman pixel art
+   Ordinary rifle squads use the artist's three full-color rifleman variants
+   with a 30-frame smoking idle loop. Client graphics can assign horizontal
+   idle strips, a frame height, and a team-color mask to individual skins,
+   so teams stay distinct without tinting the whole figure.
 
 Multi-tile buildings
    Rules give buildings a square ``footprint``. The headquarters covers 3×3
