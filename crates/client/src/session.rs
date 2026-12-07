@@ -445,7 +445,9 @@ impl Session {
             .stored
             .iter()
             .find(|(stored_kind, _, stored)| *stored_kind == kind && stored == recording)
-            .and_then(|(_, id, _)| library.get(kind, id));
+            .and_then(|(_, id, _)| library.get(kind, id))
+            // Saved games also keep the opponent's difficulty.
+            .filter(|record| record.meta.difficulty == difficulty);
         if let Some(record) = earlier {
             return Ok(Notice::new("status.already_saved").arg("name", &record.meta.name));
         }
