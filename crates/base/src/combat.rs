@@ -12,7 +12,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    IVec2, PlayerId, Sim, Unit, UnitId, UnitKind, movement::MoveOrder, rules::Weapon, tile_of,
+    IVec2, PlayerId, Sim, TILE, Unit, UnitId, UnitKind, movement::MoveOrder, rules::Weapon, tile_of,
     visibility::tile_in_sight,
 };
 
@@ -116,14 +116,21 @@ impl Sim {
                 self.move_orders.remove(&id);
                 continue;
             }
-            // Head for the nearest covered tile: a wide building's center is walled in by its
-            // own tiles. Keep a route that already ends anywhere on the target.
+            // Keep a route that already ends anywhere on the target.
             let footprint = self.rules.footprint(goal);
             let current = self.move_orders.get(&id).map(MoveOrder::target);
             if current.is_some_and(|current| footprint.contains(tile_of(current))) {
                 continue;
             }
-            match self.route_known(unit.owner, unit.pos, aim, &|_| true) {
+            // A wide building's inner tiles are walled in, and its nearest tile may be unexplored
+            // or blocked from outside. Try covered tiles nearest first, never through the others.
+            let mut tiles: Vec<_> = footprint.tiles().collect();
+            tiles.sort_by_key(|&tile| distance_squared(unit.pos, tile * TILE + TILE / 2));
+            let outside = |tile| !footprint.contains(tile);
+            let route = tiles.into_iter().find_map(|tile| {
+                self.route_known(unit.owner, unit.pos, tile * TILE + TILE / 2, &outside)
+            });
+            match route {
                 Some(order) => {
                     self.move_orders.insert(id, order);
                 }

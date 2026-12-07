@@ -182,3 +182,30 @@ fn attackers_walk_up_to_a_wide_building_out_of_range() {
     }
     assert!(sim.unit(enemy).unwrap().health() < health);
 }
+
+#[test]
+fn attackers_approach_through_the_tile_they_know_when_the_nearest_is_unexplored() {
+    // The worker sees the corner tile (7, 2); the soldier's nearest tile (7, 4) is unexplored.
+    let mut sim = simulation(
+        r#"(kind: "worker", owner: 0, pos: (4.5, 0.5)),
+           (kind: "soldier", owner: 0, pos: (4.5, 6.5)),"#,
+    );
+    sim.enforce_fog();
+    let player = PlayerId(0);
+    let enemy = sim.headquarters(PlayerId(1)).unwrap();
+    let soldier = UnitId(3);
+    let health = sim.unit(enemy).unwrap().health();
+    sim.step_with_commands([(
+        player,
+        Command::Attack {
+            units: vec![soldier],
+            target: enemy,
+        },
+    )]);
+    let hit = (0..200).any(|_| {
+        sim.step();
+        sim.unit(enemy).unwrap().health() < health
+    });
+    assert!(hit);
+    assert_ne!(sim.unit(soldier).unwrap().pos, center(4, 6));
+}
