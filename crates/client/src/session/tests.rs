@@ -651,6 +651,18 @@ fn saved_solo_game_continues_from_its_recorded_state() {
     app.world_mut().write_message(SessionAction::SaveGame);
     app.update();
     assert_eq!(shown(&status(&app).message), "Saved as Save 01.");
+    // A repeated tap on the same position names the stored copy instead of adding one.
+    app.world_mut().write_message(SessionAction::SaveGame);
+    app.world_mut().write_message(SessionAction::SaveGame);
+    app.update();
+    assert_eq!(
+        app.world()
+            .resource::<Library>()
+            .records(Shelf::Saves)
+            .len(),
+        1
+    );
+    assert_eq!(shown(&status(&app).message), "Already saved as Save 01.");
     let record = app.world().resource::<Library>().records(Shelf::Saves)[0].clone();
     assert_eq!(record.meta.ticks, saved_tick);
     assert_eq!(record.meta.map, "Proving Grounds");

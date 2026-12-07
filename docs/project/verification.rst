@@ -13,7 +13,9 @@ CLI server, GUI server hosting, and tactical RTS UI
 replay message in English and Ukrainian from the same ``Notice`` and passes
 untranslated server text through. The bundled-locale test checks that German,
 Spanish, and Ukrainian define every new ``status.*``, ``dialog.crash_*``, and
-``host.*`` key with the English placeholders. Session tests
+``host.*`` key with the English placeholders. A session test saves a solo
+match, then sends **Save game** twice more in one frame; the library keeps
+one save and the status reads "Already saved as Save 01." Session tests
 check the English save, replay, and room messages; a library test checks
 that an outdated file reports ``status.outdated_file``. Not run on Android.
 

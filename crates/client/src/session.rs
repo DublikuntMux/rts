@@ -360,6 +360,8 @@ pub struct Session {
     last_step: f64,
     /// The solo opponent's difficulty, kept by restarts and saved games.
     pub difficulty: Difficulty,
+    /// The recording last stored on each shelf, with its library ID.
+    stored: Vec<(Shelf, String, Recording)>,
 }
 
 struct ReplaySeek {
@@ -422,6 +424,37 @@ impl Session {
             Recording::Match(replay) => Some(replay),
             Recording::View(_) => None,
         }
+    }
+
+    /// Stores the current match on `kind`. A recording already stored there is not stored
+    /// again, so a repeated tap does not make a second copy.
+    fn store(&mut self, library: &mut Library, kind: Shelf) -> Result<Notice, Notice> {
+        let (recording, difficulty, stored_key) = match kind {
+            Shelf::Saves => (
+                self.recording.as_ref().ok_or("status.nothing_to_save")?,
+                Some(self.difficulty),
+                "status.saved_game",
+            ),
+            Shelf::Replays => (
+                self.replay().ok_or("status.no_recording")?,
+                None,
+                "status.saved_replay",
+            ),
+        };
+        let earlier = self
+            .stored
+            .iter()
+            .find(|(stored_kind, _, stored)| *stored_kind == kind && stored == recording)
+            .and_then(|(_, id, _)| library.get(kind, id));
+        if let Some(record) = earlier {
+            return Ok(Notice::new("status.already_saved").arg("name", &record.meta.name));
+        }
+        let record = library.add(kind, recording, difficulty)?;
+        let recording = recording.clone();
+        self.stored
+            .retain(|(stored_kind, _, _)| *stored_kind != kind);
+        self.stored.push((kind, record.id, recording));
+        Ok(Notice::new(stored_key).arg("name", record.meta.name))
     }
 
     fn archive(&mut self) {
@@ -1093,17 +1126,8 @@ fn handle_actions(
             SessionAction::SaveGame => {
                 if status.can_save_game() {
                     session
-                        .recording
-                        .as_ref()
-                        .ok_or_else(|| Notice::new("status.nothing_to_save"))
-                        .and_then(|replay| {
-                            library.add(Shelf::Saves, replay, Some(session.difficulty))
-                        })
-                        .map(|record| {
-                            status.info(
-                                Notice::new("status.saved_game").arg("name", record.meta.name),
-                            );
-                        })
+                        .store(&mut library, Shelf::Saves)
+                        .map(|notice| status.info(notice))
                 } else {
                     Err("status.save_solo_only".into())
                 }
@@ -1255,12 +1279,8 @@ fn handle_actions(
                 Ok(())
             }
             SessionAction::SaveReplay => session
-                .replay()
-                .ok_or_else(|| Notice::new("status.no_recording"))
-                .and_then(|replay| library.add(Shelf::Replays, replay, None))
-                .map(|record| {
-                    status.info(Notice::new("status.saved_replay").arg("name", record.meta.name));
-                }),
+                .store(&mut library, Shelf::Replays)
+                .map(|notice| status.info(notice)),
             SessionAction::Delete { shelf, id } => library
                 .delete(*shelf, id)
                 .map(|()| status.info("status.deleted")),

@@ -301,6 +301,7 @@
         "status.watching": "Las órdenes están desactivadas mientras miras.",
         "status.saved_game": "Guardada como {name}.",
         "status.saved_replay": "Repetición guardada como {name}.",
+        "status.already_saved": "Ya guardada como {name}.",
         "status.deleted": "Eliminado.",
         "status.leave_match_first": "Sal primero de la partida actual.",
         "status.map_unavailable": "Este mapa no está disponible.",

@@ -307,7 +307,11 @@ games, the opponent's ``difficulty`` (absent in older saves, which resume at
 Normal). IDs use
 13-digit millisecond stamps, incremented when necessary to avoid collisions.
 Names use one more than the highest automatic number in use, such as
-**Save 01** or **Replay 03**. Data is written before metadata. Unreadable metadata is skipped; records sort newest first.
+**Save 01** or **Replay 03**. ``Session`` remembers the recording it last
+stored on each shelf; storing an identical recording again, as a repeated tap
+on a paused match or a finished one does, names the existing record
+("Already saved as …") instead of adding a copy. Data is written before
+metadata. Unreadable metadata is skipped; records sort newest first.
 
 ``storage.rs`` bounds each document to 32 MiB. Desktop storage uses
 ``$XDG_DATA_HOME/rts``, then ``%LOCALAPPDATA%/rts``, then

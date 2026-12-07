@@ -307,7 +307,7 @@ Android restart after quitting
 
 Translated status messages
    Match, save, replay, connection, crash-report, and hosting messages
-   follow the selected language.
+   follow the selected language. Saving the same match twice keeps one copy.
 
 Upcoming
 --------

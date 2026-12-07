@@ -301,6 +301,7 @@
         "status.watching": "Під час перегляду накази вимкнено.",
         "status.saved_game": "Збережено як {name}.",
         "status.saved_replay": "Повтор збережено як {name}.",
+        "status.already_saved": "Уже збережено як {name}.",
         "status.deleted": "Видалено.",
         "status.leave_match_first": "Спершу вийдіть із поточного матчу.",
         "status.map_unavailable": "Ця карта недоступна.",

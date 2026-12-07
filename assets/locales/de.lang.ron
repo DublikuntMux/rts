@@ -301,6 +301,7 @@
         "status.watching": "Beim Zuschauen sind Befehle deaktiviert.",
         "status.saved_game": "Gespeichert als {name}.",
         "status.saved_replay": "Wiederholung gespeichert als {name}.",
+        "status.already_saved": "Bereits gespeichert als {name}.",
         "status.deleted": "Gelöscht.",
         "status.leave_match_first": "Verlasse zuerst das laufende Spiel.",
         "status.map_unavailable": "Diese Karte ist nicht verfügbar.",

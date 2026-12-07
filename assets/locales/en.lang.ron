@@ -301,6 +301,7 @@
         "status.watching": "Orders are disabled while watching.",
         "status.saved_game": "Saved as {name}.",
         "status.saved_replay": "Replay saved as {name}.",
+        "status.already_saved": "Already saved as {name}.",
         "status.deleted": "Deleted.",
         "status.leave_match_first": "Leave the current match first.",
         "status.map_unavailable": "This map is not available.",
