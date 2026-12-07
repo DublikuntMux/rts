@@ -21,7 +21,8 @@ device was used.
 
 **Android text fields (2026-12-07).** Client tests check that keyboard text
 replaces the field, that field changes from filters or hardware keys go back
-to the keyboard, and that clearing the text deletes the selection. A debug APK
+to the keyboard once, that stale keyboard text right after focus leaves the
+field alone, and that clearing the text deletes the selection. A debug APK
 on the x86_64 emulator (Android, Medium Phone) focused **Player name**, sent
 typed text through the input method, and showed ``PlayerAnn`` in the field;
 logcat showed the keyboard starting from the field's current text. Not run on
@@ -34,8 +35,10 @@ headquarters, train a worker beside the 3×3 edge, route a worker around all
 nine tiles, build a 2×2 barracks from its edge while it reserves all four
 tiles, refuse sites over a deposit or a headquarters, and let a soldier fire
 from a diagonal corner at a headquarters it sees only through one corner
-tile. Replay tests refuse older recordings, including an unknown older
-layout, and the library test shows the older-version message. The bundled
+tile. The player sees that volley, and a soldier ordered from out of range
+walks up to the headquarters and fires. Replay tests refuse older recordings,
+including an unknown older layout, and the library test shows the
+older-version message. The bundled
 maps, the random server layout, and AI barracks placement load and run in
 the existing skirmish, AI, and replay suites. A rendered match was not
 inspected.

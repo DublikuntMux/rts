@@ -138,7 +138,7 @@ fn attackers_reach_a_wide_building_from_its_corner_and_see_any_of_its_tiles() {
     sim.enforce_fog();
     let player = PlayerId(0);
     let enemy = sim.headquarters(PlayerId(1)).unwrap();
-    let view = PlayerView::observe(&sim, player).1;
+    let (mut knowledge, view) = PlayerView::observe(&sim, player);
     assert!(view.units().any(|(_, unit)| unit.owner == PlayerId(1)));
     let soldier = UnitId(2);
     let health = sim.unit(enemy).unwrap().health();
@@ -149,13 +149,36 @@ fn attackers_reach_a_wide_building_from_its_corner_and_see_any_of_its_tiles() {
             target: enemy,
         },
     )]);
+    let mut volleys = knowledge.observe(&sim).volleys.len();
     for _ in 0..5 {
         sim.step();
+        volleys += knowledge.observe(&sim).volleys.len();
     }
+    assert!(volleys > 0, "shots at a corner-visible building are shown");
     assert_eq!(
         sim.unit(soldier).unwrap().pos,
         center(6, 1),
         "already in range"
     );
+    assert!(sim.unit(enemy).unwrap().health() < health);
+}
+
+#[test]
+fn attackers_walk_up_to_a_wide_building_out_of_range() {
+    let mut sim = simulation(r#"(kind: "soldier", owner: 0, pos: (4.5, 6.5)),"#);
+    let player = PlayerId(0);
+    let enemy = sim.headquarters(PlayerId(1)).unwrap();
+    let soldier = UnitId(2);
+    let health = sim.unit(enemy).unwrap().health();
+    sim.step_with_commands([(
+        player,
+        Command::Attack {
+            units: vec![soldier],
+            target: enemy,
+        },
+    )]);
+    for _ in 0..200 {
+        sim.step();
+    }
     assert!(sim.unit(enemy).unwrap().health() < health);
 }

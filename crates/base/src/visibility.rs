@@ -108,8 +108,13 @@ impl FogVisibility {
     /// Whether any tile the unit covers is visible.
     #[must_use]
     pub fn sees_unit(&self, rules: &Rules, unit: &Unit) -> bool {
-        rules
-            .footprint(unit)
+        self.sees_footprint(rules.footprint(unit))
+    }
+
+    /// Whether any tile of the footprint is currently visible.
+    #[must_use]
+    pub fn sees_footprint(&self, footprint: Footprint) -> bool {
+        footprint
             .tiles()
             .any(|tile| self.tile(tile) == TileVisibility::Visible)
     }
@@ -470,7 +475,11 @@ impl PlayerKnowledge {
         let volleys = sim
             .volleys()
             .iter()
-            .filter(|volley| self.fog.sees(volley.from) && self.fog.sees(volley.to))
+            .filter(|volley| {
+                let target = sim.rules().unit(volley.target_kind).footprint;
+                self.fog.sees(volley.from)
+                    && self.fog.sees_footprint(Footprint::around(volley.to, target))
+            })
             .map(|volley| Volley {
                 shooter: UnitId(self.units.observe(volley.shooter)),
                 target: UnitId(self.units.observe(volley.target)),

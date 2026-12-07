@@ -111,16 +111,19 @@ impl Sim {
                 self.end_attack(id);
                 continue;
             }
-            if in_range(unit.pos, self.aim_point(goal, unit.pos), &weapon) {
+            let aim = self.aim_point(goal, unit.pos);
+            if in_range(unit.pos, aim, &weapon) {
                 self.move_orders.remove(&id);
                 continue;
             }
-            let goal = goal.pos;
+            // Head for the nearest covered tile: a wide building's center is walled in by its
+            // own tiles. Keep a route that already ends anywhere on the target.
+            let footprint = self.rules.footprint(goal);
             let current = self.move_orders.get(&id).map(MoveOrder::target);
-            if current.is_some_and(|current| tile_of(current) == tile_of(goal)) {
+            if current.is_some_and(|current| footprint.contains(tile_of(current))) {
                 continue;
             }
-            match self.route_known(unit.owner, unit.pos, goal, &|_| true) {
+            match self.route_known(unit.owner, unit.pos, aim, &|_| true) {
                 Some(order) => {
                     self.move_orders.insert(id, order);
                 }
