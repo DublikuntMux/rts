@@ -1,4 +1,4 @@
-use rts_base::{Command, PlayerView, Rules, Sim, ViewFrame, ViewIntro};
+use rts_base::{PlayerView, Rules, Sim, ViewFrame, ViewIntro};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -8,20 +8,32 @@ use crate::{
 pub const MAX_REPLAY_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_REPLAY_TURNS: usize = 1_000_000;
 
-/// Version of full replays: the setup and every player's turns. Version 9 matches enforce
-/// combat sight; version 8 recordings keep their original combat rules.
-pub const REPLAY_VERSION: u32 = 9;
-const LEGACY_REPLAY_VERSION: u32 = 8;
+/// Version of full replays: the setup and every player's turns. Version 10 introduced
+/// multi-tile buildings; recordings from earlier versions are refused.
+pub const REPLAY_VERSION: u32 = 10;
 /// Version of player-perspective replays: one player's view frames.
-pub const VIEW_REPLAY_VERSION: u32 = 9;
-// Version 7's sandbox simulation has the same deterministic hash stream.
-const SANDBOX_REPLAY_VERSION: u32 = 7;
+pub const VIEW_REPLAY_VERSION: u32 = 10;
 
-fn validate_version(version: u32) -> Result<(), NetError> {
-    if version != REPLAY_VERSION && version != LEGACY_REPLAY_VERSION {
-        return Err(NetError::invalid("replay version is not supported"));
+fn validate_version(version: u32, current: u32) -> Result<(), NetError> {
+    match version.cmp(&current) {
+        std::cmp::Ordering::Less => Err(NetError::OutdatedRecording),
+        std::cmp::Ordering::Equal => Ok(()),
+        std::cmp::Ordering::Greater => Err(NetError::invalid(
+            "the recording was made by a newer version of the game",
+        )),
     }
-    Ok(())
+}
+
+/// Only the version of a recording, read before the rest so that recordings in an older
+/// layout still report their age instead of a parse error.
+#[derive(Deserialize)]
+struct Header {
+    version: u32,
+}
+
+fn check_header(text: &str, current: u32) -> Result<(), NetError> {
+    let header: Header = decode(text, MAX_REPLAY_BYTES)?;
+    validate_version(header.version, current)
 }
 
 /// A full recording of a local match: the setup and every player's turns. Saved games and solo
@@ -53,7 +65,8 @@ impl Replay {
     }
 
     fn with_version(setup: MatchSetup, version: u32) -> Result<Self, NetError> {
-        let final_hash = match_simulation(&setup, version)?.state_hash();
+        validate_version(version, REPLAY_VERSION)?;
+        let final_hash = match_simulation(&setup)?.state_hash();
         Ok(Self {
             version,
             setup,
@@ -62,12 +75,13 @@ impl Replay {
         })
     }
 
-    /// The initial simulation with the combat rules this recording's version uses.
+    /// The initial simulation.
     ///
     /// # Errors
     /// Returns an error for an invalid version or setup.
     pub fn simulation(&self) -> Result<Sim, NetError> {
-        match_simulation(&self.setup, self.version)
+        validate_version(self.version, REPLAY_VERSION)?;
+        match_simulation(&self.setup)
     }
 
     /// Records one applied turn and its resulting hash.
@@ -75,16 +89,13 @@ impl Replay {
     /// # Errors
     /// Returns an error for unsupported versions, excessive turns or a nonsequential turn.
     pub fn push(&mut self, turn: Turn, hash: u64) -> Result<(), NetError> {
-        if self.version != SANDBOX_REPLAY_VERSION {
-            validate_version(self.version)?;
-        }
+        validate_version(self.version, REPLAY_VERSION)?;
         if self.turns.len() >= MAX_REPLAY_TURNS {
             return Err(NetError::invalid("too many replay turns"));
         }
         let tick = u32::try_from(self.turns.len() + 1)
             .map_err(|_| NetError::invalid("replay tick overflow"))?;
         turn.validate(tick, self.setup.players)?;
-        self.validate_turn_version(&turn)?;
         self.turns.push(turn);
         self.final_hash = hash;
         Ok(())
@@ -109,6 +120,7 @@ impl Replay {
     /// # Errors
     /// Returns an error for malformed, excessive or invalid recordings, including corruption.
     pub fn from_ron_with_sim(text: &str) -> Result<(Self, Sim), NetError> {
+        check_header(text, REPLAY_VERSION)?;
         let replay: Self = decode(text, MAX_REPLAY_BYTES)?;
         let sim = replay.playback()?;
         Ok((replay, sim))
@@ -124,7 +136,6 @@ impl Replay {
         }
         let mut sim = self.simulation()?;
         for turn in &self.turns {
-            self.validate_turn_version(turn)?;
             turn.apply(&mut sim)?;
         }
         let actual = sim.state_hash();
@@ -136,40 +147,12 @@ impl Replay {
         }
         Ok(sim)
     }
-
-    fn validate_turn_version(&self, turn: &Turn) -> Result<(), NetError> {
-        if self.version == SANDBOX_REPLAY_VERSION
-            && turn
-                .inputs
-                .iter()
-                .flat_map(|input| &input.commands)
-                .any(|command| {
-                    !matches!(
-                        command,
-                        Command::Move { .. } | Command::Stop { .. } | Command::Attack { .. },
-                    )
-                })
-        {
-            return Err(NetError::invalid(
-                "economy commands require replay version 8",
-            ));
-        }
-        Ok(())
-    }
 }
 
-/// Builds a match for a full replay version: current recordings fight only what they see.
-fn match_simulation(setup: &MatchSetup, version: u32) -> Result<Sim, NetError> {
-    if version != SANDBOX_REPLAY_VERSION {
-        validate_version(version)?;
-    }
+/// Builds the match of a full replay: units fight only what they see.
+fn match_simulation(setup: &MatchSetup) -> Result<Sim, NetError> {
     let mut sim = setup.simulation()?;
-    if version == SANDBOX_REPLAY_VERSION && sim.is_skirmish() {
-        return Err(NetError::invalid("skirmish requires replay version 8"));
-    }
-    if version >= REPLAY_VERSION {
-        sim.enforce_fog();
-    }
+    sim.enforce_fog();
     Ok(sim)
 }
 
@@ -208,9 +191,7 @@ impl ViewReplay {
     /// # Errors
     /// Returns an error for an unsupported version, invalid rules, or an inconsistent intro.
     pub fn view(&self) -> Result<PlayerView, NetError> {
-        if self.version != VIEW_REPLAY_VERSION {
-            return Err(NetError::invalid("view replay version is not supported"));
-        }
+        validate_version(self.version, VIEW_REPLAY_VERSION)?;
         validate_map_name(&self.map)?;
         check_size(self.map.len(), MAX_MAP_NAME_CHARS * 4)?;
         check_size(self.rules.len(), crate::MAX_SETUP_BYTES)?;
@@ -265,6 +246,7 @@ impl Recording {
     /// # Errors
     /// Returns an error for malformed, excessive, or invalid recordings.
     pub fn from_ron(text: &str) -> Result<(Self, Option<Sim>), NetError> {
+        check_header(text, REPLAY_VERSION.max(VIEW_REPLAY_VERSION))?;
         if let Ok(replay) = decode::<ViewReplay>(text, MAX_REPLAY_BYTES) {
             replay.playback()?;
             return Ok((Self::View(replay), None));

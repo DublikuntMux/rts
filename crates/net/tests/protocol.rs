@@ -1,9 +1,9 @@
 use rts_base::{Command, DepositId, IVec2, PlayerId, TILE, UnitId};
 use rts_net::{
     ClientMessage, INPUT_DELAY_TICKS, LobbySetup, MAX_COMMANDS_PER_TURN, MAX_MESSAGE_BYTES,
-    MAX_SETUP_BYTES, MAX_UNITS_PER_COMMAND, MatchSetup, PROTOCOL_VERSION, PlayerInput, Replay,
-    ServerMessage, Turn, decode_client, decode_server, encode_client, encode_server,
-    validate_commands,
+    MAX_SETUP_BYTES, MAX_UNITS_PER_COMMAND, MatchSetup, NetError, PROTOCOL_VERSION, PlayerInput,
+    Recording, Replay, ServerMessage, Turn, decode_client, decode_server, encode_client,
+    encode_server, validate_commands,
 };
 
 fn setup() -> MatchSetup {
@@ -891,7 +891,7 @@ fn older_protocol_versions_are_rejected_on_live_wire() {
 }
 
 #[test]
-fn an_original_v7_sandbox_replay_still_verifies_and_can_continue() {
+fn recordings_from_older_versions_are_reported_as_outdated() {
     let original = concat!(
         r#"(version:7,setup:("#,
         r#"rules:"(tile_capacity:4,terrain:[(id:\"grass\",symbol:\'.\',speed_modifier:1,color:\"green\")],"#,
@@ -901,18 +901,17 @@ fn an_original_v7_sandbox_replay_still_verifies_and_can_continue() {
         r#"turns:[(tick:1,inputs:[(player:(0),commands:[Move(units:[(0)],target:(3584,512))])])],"#,
         "final_hash:8879068771994757554)",
     );
-    let (mut replay, mut sim) = Replay::from_ron_with_sim(original).unwrap();
-    assert_eq!(sim.tick(), 1);
-    assert!(!sim.is_skirmish());
-
-    let next = Turn {
-        tick: 2,
-        inputs: vec![PlayerInput {
-            player: PlayerId(0),
-            commands: vec![stop_command()],
-        }],
-    };
-    next.apply(&mut sim).unwrap();
-    replay.push(next, sim.state_hash()).unwrap();
-    assert_eq!(replay.playback().unwrap().state_hash(), sim.state_hash());
+    assert!(matches!(
+        Replay::from_ron_with_sim(original),
+        Err(NetError::OutdatedRecording)
+    ));
+    assert!(matches!(
+        Recording::from_ron(&original.replace("version:7", "version:9")),
+        Err(NetError::OutdatedRecording)
+    ));
+    // An old layout with unknown fields still reports its age rather than a parse error.
+    assert!(matches!(
+        Recording::from_ron("(version:8,anything:[1,2,3])"),
+        Err(NetError::OutdatedRecording)
+    ));
 }

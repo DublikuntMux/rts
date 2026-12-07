@@ -19,7 +19,7 @@ Full replay structure
 .. code-block:: rust
 
    struct Replay {
-       version: u32,          // 9 for new recordings
+       version: u32,          // 10
        setup: MatchSetup,     // rules and map text, seed, players
        turns: Vec<Turn>,      // tick 1, 2, 3, ... in order
        final_hash: u64,       // state hash after the last turn
@@ -32,7 +32,7 @@ wrapped for reading:
 
 .. code-block:: text
 
-   (version:9,
+   (version:10,
     setup:(rules:"(tile_capacity:4,terrain:[...],units:[...])",
            map:"(name:\"Proving Grounds\",players:[...],tiles:[...],units:[...])",
            seed:0,players:2),
@@ -45,9 +45,14 @@ Solo replays embed the bundled files with their original comments and
 formatting as plain RON strings, so you can read the exact content that was
 played.
 
-Version 9 matches enforce fog in the simulation (``Sim::enforce_fog``): combat
-and navigation respect each player's sight. Playback enables it for version 9
-and replays version 8 and 7 recordings with their original rules.
+Every match enforces fog in the simulation (``Sim::enforce_fog``): combat and
+navigation respect each player's sight.
+
+Version 10 introduced multi-tile buildings. Recordings saved by earlier
+versions are refused with ``NetError::OutdatedRecording``, and the client
+explains that the file was saved by an older version of the game. Only the
+``version`` field is read first, so an older layout reports its age instead of
+a parse error. A recording from a newer version is refused as well.
 
 Validation
 -----------
@@ -56,10 +61,7 @@ Validation
 run a full playback, which checks:
 
 * The text is at most 32 MiB and RON nesting is at most 64 levels.
-* ``version`` is 9 for current recordings or 8 for earlier ones. Original
-  version 7 sandbox replays
-  are accepted when they are not skirmish matches and contain only ``Move``,
-  ``Stop``, and ``Attack`` commands.
+* ``version`` is 10.
 * There are at most 1,000,000 turns (about 13.9 hours at 20 ticks per second).
 * The setup is valid and the map has exactly ``players`` starts.
 * Each turn is the next tick, with one ascending input per player, and
@@ -87,7 +89,7 @@ Player-perspective replays
 .. code-block:: rust
 
    struct ViewReplay {
-       version: u32,          // 9
+       version: u32,          // 10
        map: String,           // the room's map name
        rules: String,         // the server's minified rules
        intro: ViewIntro,      // the recording player's perspective

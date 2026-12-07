@@ -36,7 +36,9 @@ when a recording exists and no map filter is active. Select a row and choose
 **Delete…** asks for confirmation.
 
 Loading a record checks its version, setup, turn sequence, limits, and final
-hash before starting playback. Playback runs at 20 ticks per second. The
+hash before starting playback. Saves and replays from game versions before
+multi-tile buildings cannot be opened; the game says the file was saved by an
+older version. Playback runs at 20 ticks per second. The
 pause menu shows the playback status and pauses the replay while open. Order
 buttons stay disabled. At the end, the status reads *Replay finished and
 verified.* Choose **Leave** in the pause menu to return at once.

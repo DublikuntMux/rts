@@ -53,6 +53,8 @@ pub enum NetError {
     Setup(#[from] rts_base::LoadError),
     #[error("final replay hash mismatch: expected {expected:016x}, got {actual:016x}")]
     HashMismatch { expected: u64, actual: u64 },
+    #[error("the recording was saved by an older version of the game")]
+    OutdatedRecording,
 }
 
 impl NetError {

@@ -176,7 +176,13 @@ impl Library {
             .ok_or("This file no longer exists.")?;
         Recording::from_ron(&text)
             .map(|(recording, _)| recording)
-            .map_err(|error| format!("Cannot load: {error}"))
+            .map_err(|error| match error {
+                rts_net::NetError::OutdatedRecording => {
+                    "This file was saved by an older version of the game and cannot be opened."
+                        .into()
+                }
+                error => format!("Cannot load: {error}"),
+            })
     }
 
     /// # Errors
@@ -409,6 +415,24 @@ mod tests {
         assert!(!text.contains("difficulty"));
         let reopened = Library::new(store);
         assert_eq!(reopened.records(Shelf::Saves)[0].meta.difficulty, None);
+    }
+
+    #[test]
+    fn records_from_older_versions_explain_why_they_cannot_open() {
+        let store = temporary_store("outdated");
+        let mut library = Library::new(store.clone());
+        let record = library.add(Shelf::Saves, &replay(1), None).unwrap();
+        let path = format!("saves/{}.data.ron", record.id);
+        let text = store.read(&path).unwrap().unwrap();
+        let current = format!("version:{}", rts_net::REPLAY_VERSION);
+        assert!(text.contains(&current));
+        store
+            .write(&path, &text.replace(&current, "version:9"))
+            .unwrap();
+        assert_eq!(
+            library.load(Shelf::Saves, &record.id).unwrap_err(),
+            "This file was saved by an older version of the game and cannot be opened."
+        );
     }
 
     #[test]
