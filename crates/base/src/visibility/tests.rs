@@ -457,7 +457,8 @@ fn gather_and_build_targets_need_current_sight() {
         .deposits()
         .find(|(_, deposit)| tile_of(deposit.pos) == IVec2::new(16, 10))
         .expect("the worker saw the central gold");
-    let site = tile(17, 12);
+    // The 2×2 barracks covers tiles (18, 11) to (19, 12), clear of the central deposits.
+    let site = tile(18, 11);
     assert!(view.can_place_barracks(site));
     let gather = Command::Gather {
         units: vec![worker],

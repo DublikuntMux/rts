@@ -1,6 +1,6 @@
 //! Derived tile usage. Rebuilt from living units, never cached in simulation state.
 
-use crate::{IVec2, tile_of};
+use crate::{Footprint, IVec2, tile_of};
 
 pub struct Occupancy {
     size: IVec2,
@@ -40,6 +40,13 @@ impl Occupancy {
     pub(crate) fn add(&mut self, pos: IVec2, size: u16) {
         let index = self.index(tile_of(pos)).unwrap();
         self.used[index] += u32::from(size);
+    }
+
+    pub(crate) fn add_footprint(&mut self, footprint: Footprint, size: u16) {
+        for tile in footprint.tiles() {
+            let index = self.index(tile).unwrap();
+            self.used[index] += u32::from(size);
+        }
     }
 
     pub(crate) fn remove(&mut self, pos: IVec2, size: u16) {

@@ -281,11 +281,15 @@ Skirmish economy and objectives
 
 An opt-in map starts two players with one headquarters each. Its economy
 runs after movement and before combat. Workers gather and deliver one
-resource at a time. Construction reserves one tile when the command is
-accepted, then completes once the worker has spent the required ticks
-beside it. Interrupted work releases the reservation and refunds the cost.
+resource at a time. Construction reserves every tile of the barracks
+footprint when the command is accepted, then completes once the worker has
+spent the required ticks beside it. The square centers on the tile corner
+nearest the ordered point for an even side, or on its tile for an odd side. A
+worker builds or delivers from any tile sharing an edge with the building.
+Interrupted work releases the reservation and refunds the cost.
 Paid training jobs complete in queue order. A finished job waits until a
-neighboring tile can fit the new unit. Headquarters train workers; barracks
+tile along the producer's edge can fit the new unit; candidates are checked in
+row-major order. Headquarters train workers; barracks
 train rifle squads and, when the rules include ``economy.scout``, scouts.
 ``TrainScout`` is ignored under rules without that entry, so recordings
 made before scouts existed replay with unchanged hashes. A unit's ``sight``
@@ -293,6 +297,8 @@ is rules data for fog of war and does not enter the state hash.
 
 Buildings use the same unit IDs, ownership checks, health, and targeting
 as squads. They stay on their tiles and give no soldier kills for veterancy.
+Weapons measure range to the nearest tile a building covers, so attackers
+beside any edge or corner can fire.
 After combat, the last standing headquarters determines the winner.
 Losing both headquarters in one tick is a draw. Subsequent turns advance
 the tick counter with gameplay frozen so turn validation and recordings

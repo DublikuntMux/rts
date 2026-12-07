@@ -4,15 +4,15 @@ use rts_net::{MatchSetup, PlayerInput, Replay, Turn};
 const RULES: &str = include_str!("../../../assets/data/core.rules.ron");
 const MAP: &str = r#"(
     name: "Scout run",
-    players: [(start: (0.5, 0.5)), (start: (11.5, 0.5))],
-    tiles: ["............", "............", "............"],
+    players: [(start: (1.5, 2.5)), (start: (12.5, 2.5))],
+    tiles: ["..............", "..............", "..............", "..............", ".............."],
     units: [
-        (kind: "headquarters", owner: 0, pos: (0.5, 0.5)),
-        (kind: "headquarters", owner: 1, pos: (11.5, 0.5)),
-        (kind: "barracks", owner: 0, pos: (1.5, 1.5)),
+        (kind: "headquarters", owner: 0, pos: (1.5, 2.5)),
+        (kind: "headquarters", owner: 1, pos: (12.5, 2.5)),
+        (kind: "barracks", owner: 0, pos: (4.5, 1.5)),
     ],
     skirmish: Some((deposits: [
-        (kind: Wood, pos: (5.5, 2.5), remaining: 50), (kind: Gold, pos: (6.5, 2.5), remaining: 50),
+        (kind: Wood, pos: (6.5, 4.5), remaining: 50), (kind: Gold, pos: (7.5, 4.5), remaining: 50),
     ])),
 )"#;
 

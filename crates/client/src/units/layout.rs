@@ -125,6 +125,8 @@ struct LayoutUnit {
     position: Vec2,
     bounds: UnitBounds,
     traveling: bool,
+    /// Footprint side in tiles; buildings wider than one tile never share a tile.
+    span: f32,
 }
 
 impl UnitLayout {
@@ -137,10 +139,10 @@ impl UnitLayout {
         clippy::cast_precision_loss,
         reason = "tile capacity bounds each group to at most u16::MAX units"
     )]
-    pub fn update(&mut self, units: impl Iterator<Item = (UnitId, SimPos, UnitBounds, bool)>) {
+    pub fn update(&mut self, units: impl Iterator<Item = (UnitId, SimPos, UnitBounds, bool, u8)>) {
         self.units.clear();
         self.units
-            .extend(units.map(|(id, position, bounds, traveling)| {
+            .extend(units.map(|(id, position, bounds, traveling, footprint)| {
                 let tile = tile_of(position);
                 LayoutUnit {
                     tile: (tile.x, tile.y),
@@ -148,6 +150,7 @@ impl UnitLayout {
                     position: to_world(position),
                     bounds,
                     traveling,
+                    span: f32::from(footprint),
                 }
             }));
         self.units.sort_unstable_by_key(|unit| (unit.tile, unit.id));
@@ -179,6 +182,8 @@ impl UnitLayout {
             } else {
                 group_area()
             };
+            // A lone wide building may span its whole footprint.
+            let available = available * group[0].span;
             let scale = (available / bounds.max_element()).min(1.0);
             // Sum local offsets so large world coordinates do not accumulate rounding
             // error and pull a crowded group away from its ordered point.
@@ -226,7 +231,7 @@ fn layout_units(
     units: impl Iterator<Item = (UnitId, SimPos, UnitBounds)>,
 ) -> HashMap<UnitId, Placement> {
     let mut layout = UnitLayout::default();
-    layout.update(units.map(|(id, pos, bounds)| (id, pos, bounds, false)));
+    layout.update(units.map(|(id, pos, bounds)| (id, pos, bounds, false, 1)));
     layout.placements
 }
 
@@ -287,7 +292,7 @@ mod tests {
         let stationary = || {
             units
                 .into_iter()
-                .map(|(id, pos, bounds)| (id, pos, bounds, false))
+                .map(|(id, pos, bounds)| (id, pos, bounds, false, 1))
         };
         layout.update(stationary());
         let expected = layout.placements.clone();
@@ -380,6 +385,14 @@ mod tests {
     }
 
     #[test]
+    fn wide_buildings_span_their_footprint() {
+        let mut layout = UnitLayout::default();
+        let bounds = circle(1.5 * group_area());
+        layout.update(std::iter::once((UnitId(0), SimPos::ZERO, bounds, false, 3)));
+        assert_eq!(layout.placement(UnitId(0)).scale, 1.0);
+    }
+
+    #[test]
     fn groups_retain_spacing_when_they_cross_tile_boundaries() {
         let group = |position| (0..4).map(move |id| (UnitId(id), position, circle(38.375)));
         let start = SimPos::splat(TILE / 2);
@@ -387,7 +400,7 @@ mod tests {
         let mut layout = UnitLayout::default();
         for step in 0..=80 {
             let position = SimPos::new(step * TILE / 20, TILE / 2);
-            layout.update(group(position).map(|(id, pos, bounds)| (id, pos, bounds, true)));
+            layout.update(group(position).map(|(id, pos, bounds)| (id, pos, bounds, true, 1)));
             for id in reference.keys() {
                 let expected_offset = reference[id].position - to_world(start);
                 let actual_offset = layout.placements[id].position - to_world(position);
@@ -397,7 +410,7 @@ mod tests {
         }
         let edge = SimPos::new(TILE - 1, TILE / 2);
         let packed = layout_units(group(edge));
-        layout.update(group(edge).map(|(id, pos, bounds)| (id, pos, bounds, id == UnitId(1))));
+        layout.update(group(edge).map(|(id, pos, bounds)| (id, pos, bounds, id == UnitId(1), 1)));
         for id in packed.keys() {
             assert_eq!(layout.placements[id].position, packed[id].position);
         }

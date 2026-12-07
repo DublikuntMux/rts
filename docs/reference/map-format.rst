@@ -92,7 +92,11 @@ Each ``units`` entry has:
      - Index into ``players``.
    * - ``pos``
      - ``(x, y)`` tiles
-     - Center position. Decimals allowed.
+     - Center position. Decimals allowed. A building with a ``footprint``
+       wider than one tile covers the square of tiles centered nearest this
+       point: a 3×3 headquarters at ``(5.5, 11.5)`` covers tiles 4–6 by
+       10–12, and a 2×2 barracks at ``(5.5, 11.5)`` covers tiles 5–6 by
+       11–12. Every covered tile must be passable and have room.
 
 Coordinates
 -----------
@@ -117,7 +121,9 @@ rejects:
 * A unit of an unknown kind or for a missing player.
 * A unit outside the map or on blocked terrain.
 * Units whose total size exceeds ``tile_capacity`` in any tile. Capacity counts
-  the tile that contains each unit's center.
+  the tile that contains each unit's center, and every tile a building covers.
+* A building with a tile of its footprint outside the map or on blocked
+  terrain.
 
 Units spawn in file order and receive IDs 0, 1, 2, and so on, with full
 health. That order also sets the default selection and contention order, so

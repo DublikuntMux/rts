@@ -104,6 +104,10 @@ fn unit_scene(id: UnitId, sprite: Sprite, anchor: Anchor, placement: Placement) 
 }
 
 /// Spawns, moves, and despawns unit entities to match the simulation.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pass keeps every unit visual in step with the simulation"
+)]
 fn sync_units(
     mut commands: Commands,
     game: Res<Match>,
@@ -131,11 +135,17 @@ fn sync_units(
     let now = time.elapsed_secs_f64();
     let tick_seconds = fixed.timestep().as_secs_f64();
     layout.update(game.view.units().map(|(id, unit)| {
-        let bounds = UnitBounds::from_definition(game.view.rules().unit(unit.kind));
+        let definition = game.view.rules().unit(unit.kind);
         let traveling = motion.get(&id).is_some_and(|motion| {
             motion.is_traveling(to_world(unit.pos), tick, now, tick_seconds, status.stopped)
         });
-        (id, unit.pos, bounds, traveling)
+        (
+            id,
+            unit.pos,
+            UnitBounds::from_definition(definition),
+            traveling,
+            definition.footprint,
+        )
     }));
     for (id, unit) in game.view.units() {
         let definition = game.view.rules().unit(unit.kind);

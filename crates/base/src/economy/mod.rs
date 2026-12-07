@@ -11,13 +11,12 @@ use serde::{Deserialize, Serialize};
 use workers::Work;
 
 use crate::{
-    Command, IVec2, LoadError, PlayerId, Sim, SkirmishMap, TILE, UnitId, UnitKind,
+    Command, Footprint, IVec2, LoadError, PlayerId, Sim, SkirmishMap, TILE, UnitId, UnitKind,
     coords::de_tile_pos, tile_of,
 };
 
 /// Maximum number of paid training jobs per producer, including its current job.
 pub const PRODUCTION_QUEUE_LIMIT: usize = 5;
-const NEIGHBORS: [IVec2; 4] = [IVec2::NEG_Y, IVec2::NEG_X, IVec2::X, IVec2::Y];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ResourceKind {
@@ -206,7 +205,7 @@ impl Economy {
                 || sim.terrain.speed_modifier(deposit.pos, &sim.rules) == 0
                 || !tiles.insert((tile.x, tile.y))
                 || sim.units().any(|(_, unit)| {
-                    tile_of(unit.pos) == tile && sim.rules.unit(unit.kind).building
+                    sim.rules.unit(unit.kind).building && sim.rules.footprint(unit).contains(tile)
                 })
             {
                 return Err(LoadError::invalid(
@@ -420,7 +419,8 @@ impl Sim {
         };
         let unit = &self.units[&producer];
         let owner = unit.owner;
-        let Some(pos) = self.available_neighbors(unit.pos, kind).next() else {
+        let site = self.rules.footprint(unit);
+        let Some(pos) = self.available_neighbors(site, kind).next() else {
             return;
         };
         let queues = &mut self.economy_mut().expect("skirmish economy").production;
@@ -443,12 +443,11 @@ impl Sim {
         }
     }
 
-    fn available_neighbors(&self, target: IVec2, kind: UnitKind) -> impl Iterator<Item = IVec2> {
-        let tile = tile_of(target);
-        let size = u32::from(self.rules.unit(kind).size);
+    /// Tile centers next to `site` where a unit of `kind` fits, in row-major order.
+    fn available_neighbors(&self, site: Footprint, kind: UnitKind) -> impl Iterator<Item = IVec2> {
+        let needed = u32::from(self.rules.unit(kind).size);
         let reserved = self.reserved_build_tiles();
-        NEIGHBORS.into_iter().filter_map(move |offset| {
-            let tile = tile + offset;
+        site.neighbors().filter_map(move |tile| {
             let pos = tile_center(tile);
             if self.terrain.speed_modifier(pos, &self.rules) == 0
                 || reserved.contains(&(tile.x, tile.y))
@@ -457,10 +456,10 @@ impl Sim {
             }
             let used: u32 = self
                 .units()
-                .filter(|(_, unit)| tile_of(unit.pos) == tile)
+                .filter(|(_, unit)| self.rules.footprint(unit).contains(tile))
                 .map(|(_, unit)| u32::from(self.rules.unit(unit.kind).size))
                 .sum();
-            (used + size <= u32::from(self.rules.tile_capacity())).then_some(pos)
+            (used + needed <= u32::from(self.rules.tile_capacity())).then_some(pos)
         })
     }
 }

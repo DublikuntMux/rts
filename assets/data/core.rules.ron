@@ -18,10 +18,11 @@
         // Fast recon trooper: sees twice as far as other units but carries only a light carbine.
         (id: "scout", sprite: "textures/units/scout.png", size: 1, max_health: 35, radius: 0.3, speed: 4.5,
          sight: 8, weapon: Some((range: 2.5, damage: 2, cooldown: 1.0))),
+        // Buildings cover a square of footprint × footprint tiles.
         (id: "headquarters", sprite: "textures/units/headquarters.png", size: 4, max_health: 480,
-         radius: 0.5, speed: 0.0, building: true),
+         radius: 1.5, speed: 0.0, building: true, footprint: 3),
         (id: "barracks", sprite: "textures/units/barracks.png", size: 4, max_health: 250,
-         radius: 0.5, speed: 0.0, building: true),
+         radius: 1.0, speed: 0.0, building: true, footprint: 2),
     ],
     // Skirmish economy. Durations are integral simulation ticks (20 ticks per second).
     economy: Some((

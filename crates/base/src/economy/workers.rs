@@ -5,7 +5,7 @@ use std::{
     hash::{Hash, Hasher},
 };
 
-use crate::{IVec2, PlayerId, Sim, UnitId, UnitKind, movement::MoveOrder, tile_of};
+use crate::{Footprint, IVec2, PlayerId, Sim, UnitId, UnitKind, movement::MoveOrder, tile_of};
 
 use super::{DepositId, ResourceKind, tile_center};
 
@@ -62,43 +62,63 @@ impl Sim {
         self.economy()?.cargo.get(&worker).copied()
     }
 
-    /// Whether the target tile is traversable, unoccupied, and free of deposits and construction.
+    /// The tiles a barracks ordered at `target` would cover.
+    #[must_use]
+    pub fn barracks_site(&self, target: IVec2) -> Option<Footprint> {
+        let barracks = self.rules.unit(self.economy()?.barracks);
+        Some(Footprint::around(target, barracks.footprint))
+    }
+
+    /// Whether every tile of the barracks site is in sight, traversable, unoccupied, and free of
+    /// deposits and construction.
     #[must_use]
     pub fn can_place_barracks(&self, player: PlayerId, target: IVec2) -> bool {
-        let Some(economy) = self.economy() else {
+        let (Some(economy), Some(site)) = (self.economy(), self.barracks_site(target)) else {
             return false;
         };
         if self.resources(player).is_none()
             || self.outcome().is_some()
-            || !self.can_target(player, target)
-            || self.terrain.speed_modifier(target, &self.rules) == 0
+            || !site.tiles().all(|tile| {
+                let pos = tile_center(tile);
+                self.can_target(player, pos) && self.terrain.speed_modifier(pos, &self.rules) != 0
+            })
         {
             return false;
         }
-        let tile = tile_of(target);
-        !self.units().any(|(_, unit)| tile_of(unit.pos) == tile)
+        !self
+            .units()
+            .any(|(_, unit)| self.rules.footprint(unit).overlaps(site))
             && !economy
                 .deposits
                 .iter()
-                .any(|deposit| tile_of(deposit.pos) == tile)
-            && !economy
-                .work
-                .values()
-                .any(|work| matches!(work, Work::Build { target, .. } if tile_of(*target) == tile))
+                .any(|deposit| site.contains(tile_of(deposit.pos)))
+            && !self.build_sites().any(|other| other.overlaps(site))
     }
 
-    pub(crate) fn reserved_build_tiles(&self) -> BTreeSet<(i32, i32)> {
+    /// Footprints of barracks under construction.
+    fn build_sites(&self) -> impl Iterator<Item = Footprint> {
         self.economy()
             .into_iter()
             .flat_map(|economy| economy.work.values())
             .filter_map(|work| match *work {
-                Work::Build { target, .. } => {
-                    let tile = tile_of(target);
-                    Some((tile.x, tile.y))
-                }
+                Work::Build { target, .. } => self.barracks_site(target),
                 Work::Gather { .. } => None,
             })
+    }
+
+    pub(crate) fn reserved_build_tiles(&self) -> BTreeSet<(i32, i32)> {
+        self.build_sites()
+            .flat_map(Footprint::tiles)
+            .map(|tile| (tile.x, tile.y))
             .collect()
+    }
+
+    /// Whether a player can see any tile of the unit.
+    pub(crate) fn can_target_unit(&self, player: PlayerId, unit: &crate::Unit) -> bool {
+        self.rules
+            .footprint(unit)
+            .tiles()
+            .any(|tile| self.can_target(player, tile_center(tile)))
     }
 
     pub(crate) fn cancel_work(&mut self, worker: UnitId) {
@@ -174,13 +194,14 @@ impl Sim {
         if !bank.can_afford(rules.barracks_cost) {
             return;
         }
-        let target = tile_center(tile_of(target));
+        let site = self.barracks_site(target).expect("skirmish placement");
+        let target = site.center();
         units.sort_unstable();
         let Some((worker, approach)) = units.into_iter().find_map(|id| {
             let unit = self
                 .unit(id)
                 .filter(|unit| unit.owner == player && unit.kind == worker_kind)?;
-            self.approach(player, unit.pos, target, worker_kind)
+            self.approach(player, unit.pos, site, worker_kind)
                 .map(|order| (id, order))
         }) else {
             return;
@@ -231,11 +252,11 @@ impl Sim {
             kind != deposit.kind || amount == rules.carry_capacity || depleted
         }) {
             if let Some(hq) = self.headquarters(owner) {
-                let target = self.units[&hq].pos;
+                let site = self.rules.footprint(&self.units[&hq]);
                 if self.deliver_if_adjacent(worker) {
                     self.move_orders.remove(&worker);
                 } else {
-                    self.move_to_work_site(worker, pos, target, kind);
+                    self.move_to_work_site(worker, pos, site, kind);
                 }
             }
         } else if depleted {
@@ -276,10 +297,11 @@ impl Sim {
     pub(super) fn deliver_if_adjacent(&mut self, worker: UnitId) -> bool {
         let unit = &self.units[&worker];
         let owner = unit.owner;
-        if !self
-            .headquarters(owner)
-            .is_some_and(|id| adjacent(unit.pos, self.units[&id].pos))
-        {
+        if !self.headquarters(owner).is_some_and(|id| {
+            self.rules
+                .footprint(&self.units[&id])
+                .touches(tile_of(unit.pos))
+        }) {
             return false;
         }
         let economy = self.economy_mut().expect("skirmish economy");
@@ -291,7 +313,8 @@ impl Sim {
     fn advance_construction(&mut self, worker: UnitId, target: IVec2, remaining: u32) {
         let unit = &self.units[&worker];
         let (owner, pos, kind) = (unit.owner, unit.pos, unit.kind);
-        if adjacent(pos, target) {
+        let site = self.barracks_site(target).expect("skirmish construction");
+        if site.touches(tile_of(pos)) {
             self.move_orders.remove(&worker);
             let economy = self.economy_mut().expect("skirmish economy");
             if remaining == 1 {
@@ -308,11 +331,11 @@ impl Sim {
                 );
             }
         } else {
-            self.move_to_work_site(worker, pos, target, kind);
+            self.move_to_work_site(worker, pos, site, kind);
         }
     }
 
-    fn move_to_work_site(&mut self, worker: UnitId, from: IVec2, site: IVec2, kind: UnitKind) {
+    fn move_to_work_site(&mut self, worker: UnitId, from: IVec2, site: Footprint, kind: UnitKind) {
         let player = self.units[&worker].owner;
         let current = self.move_target(worker);
         if current.is_some_and(|current| {
@@ -332,21 +355,20 @@ impl Sim {
         &self,
         player: PlayerId,
         from: IVec2,
-        target: IVec2,
+        site: Footprint,
         kind: UnitKind,
     ) -> Option<MoveOrder> {
-        if adjacent(from, target) {
+        if site.touches(tile_of(from)) {
             return self.work_route(player, from, from);
         }
         let mut candidates: Vec<_> = self
-            .available_neighbors(target, kind)
+            .available_neighbors(site, kind)
             .filter(|&pos| self.can_target(player, pos))
             .collect();
         // Prefer the nearest approach; stable sorting retains row-major order on ties.
         candidates.sort_by_key(|&pos| pos.x.abs_diff(from.x) + pos.y.abs_diff(from.y));
         let mut blockers = self.work_route_blockers(player);
-        let site = tile_of(target);
-        blockers.insert((site.x, site.y));
+        blockers.extend(site.tiles().map(|tile| (tile.x, tile.y)));
         candidates.into_iter().find_map(|pos| {
             self.route_known(player, from, pos, &|tile| {
                 !blockers.contains(&(tile.x, tile.y))
@@ -367,18 +389,11 @@ impl Sim {
         blockers.extend(
             self.units()
                 .filter(|(_, unit)| {
-                    self.rules.unit(unit.kind).building && self.can_target(player, unit.pos)
+                    self.rules.unit(unit.kind).building && self.can_target_unit(player, unit)
                 })
-                .map(|(_, unit)| {
-                    let tile = tile_of(unit.pos);
-                    (tile.x, tile.y)
-                }),
+                .flat_map(|(_, unit)| self.rules.footprint(unit).tiles())
+                .map(|tile| (tile.x, tile.y)),
         );
         blockers
     }
-}
-
-const fn adjacent(from: IVec2, to: IVec2) -> bool {
-    let (a, b) = (tile_of(from), tile_of(to));
-    a.x.abs_diff(b.x) + a.y.abs_diff(b.y) == 1
 }

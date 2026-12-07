@@ -14,8 +14,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub use difficulty::{Difficulty, ScoutPattern};
 use rts_base::{
-    Command, DepositId, IVec2, PlayerView, ResourceKind, Resources, TILE, TileVisibility,
-    TrainingKind, UnitId, UnitKind, tile_of,
+    Command, DepositId, Footprint, IVec2, PlayerView, ResourceKind, Resources, TILE,
+    TileVisibility, TrainingKind, UnitId, UnitKind, tile_of,
 };
 
 const WORKER_LIMIT: usize = 8;
@@ -262,18 +262,41 @@ impl Base {
         {
             return None;
         }
-        let tile = tile_of(self.center);
-        let forward = self.forward;
+        let hq = view.rules().footprint(view.unit(self.headquarters)?);
+        let side = view.barracks_site(self.center)?.side;
+        // Leave two open tiles between the headquarters and the barracks.
+        let beyond = |direction: i32, first: i32, last: i32| {
+            if direction > 0 {
+                last + 3
+            } else {
+                first - 2 - side
+            }
+        };
+        let middle = |first: i32, last: i32| i32::midpoint(first, last) - (side - 1) / 2;
+        let (front, back) = (
+            beyond(self.forward, hq.origin.x, hq.last().x),
+            beyond(-self.forward, hq.origin.x, hq.last().x),
+        );
+        let (x, y) = (
+            middle(hq.origin.x, hq.last().x),
+            middle(hq.origin.y, hq.last().y),
+        );
         let target = [
-            IVec2::new(forward * 3, 0),
-            IVec2::new(forward * 3, -2),
-            IVec2::new(forward * 3, 2),
-            IVec2::new(0, -3),
-            IVec2::new(0, 3),
-            IVec2::new(-forward * 3, 0),
+            (front, y),
+            (front, y - 2),
+            (front, y + 2),
+            (x, beyond(-1, hq.origin.y, hq.last().y)),
+            (x, beyond(1, hq.origin.y, hq.last().y)),
+            (back, y),
         ]
         .into_iter()
-        .map(|offset| (tile + offset) * TILE + IVec2::splat(TILE / 2))
+        .map(|(x, y)| {
+            Footprint {
+                origin: IVec2::new(x, y),
+                side,
+            }
+            .center()
+        })
         .find(|&target| view.can_place_barracks(target))?;
         let builder =
             self.workers.iter().copied().min_by_key(|&id| {

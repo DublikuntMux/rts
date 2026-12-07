@@ -191,6 +191,11 @@ type MarkerFilter = (
     Without<CameraFootprint>,
 );
 
+/// Wide buildings read larger: 4 px for one tile, 2 px more per extra tile.
+fn marker_size(definition: &rts_base::UnitDef) -> f32 {
+    2.0f32.mul_add(f32::from(definition.footprint), 2.0)
+}
+
 // Node percentages don't depend on the UI layout result, so they can update before layout.
 pub(super) fn update_minimap(
     mut commands: Commands,
@@ -275,7 +280,8 @@ pub(super) fn update_minimap(
         } else {
             graphics.player_color(unit.owner.0)
         };
-        (Marker::Unit(id), unit.pos, color, 4.0)
+        let size = marker_size(game.view.rules().unit(unit.kind));
+        (Marker::Unit(id), unit.pos, color, size)
     });
     let rallies = selection.units.iter().filter_map(|&id| {
         let point = game.view.rally_point(id)?;

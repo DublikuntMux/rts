@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    EconomyRules, IVec2, LoadError,
+    EconomyRules, Footprint, IVec2, LoadError,
     coords::{de_seconds, de_speed_modifier, de_tile_pos, de_tiles},
 };
 
@@ -15,6 +15,8 @@ pub const DEFAULT_SIGHT: u8 = 4;
 
 /// Largest sight radius, in tiles.
 pub const MAX_SIGHT: u8 = 32;
+/// Widest building footprint, in tiles per side.
+pub const MAX_FOOTPRINT: u8 = 4;
 
 /// Fixed-point terrain speed multiplier representing normal speed.
 pub const SPEED_SCALE: i32 = 1024;
@@ -98,9 +100,12 @@ pub struct UnitDef {
     /// Movement speed in world units per second (written in tiles per second).
     #[serde(deserialize_with = "de_tiles")]
     pub speed: i32,
-    /// Buildings occupy their placement tile and cannot receive movement orders.
+    /// Buildings occupy their placement tiles and cannot receive movement orders.
     #[serde(default)]
     pub building: bool,
+    /// Side of the square of tiles a building covers. Defaults to one tile.
+    #[serde(default = "one_tile")]
+    pub footprint: u8,
     /// Weapon carried by every soldier. Units without one never attack.
     #[serde(default)]
     pub weapon: Option<Weapon>,
@@ -127,6 +132,10 @@ const fn one_soldier() -> u8 {
     1
 }
 
+const fn one_tile() -> u8 {
+    1
+}
+
 const fn default_sight() -> u8 {
     DEFAULT_SIGHT
 }
@@ -147,6 +156,15 @@ impl UnitDef {
         {
             return Err(LoadError::invalid(format!(
                 "unit `{}` needs positive squad, max_health, and radius, and valid speed",
+                self.id
+            )));
+        }
+        if self.footprint == 0
+            || self.footprint > MAX_FOOTPRINT
+            || (!self.building && self.footprint != 1)
+        {
+            return Err(LoadError::invalid(format!(
+                "unit `{}` footprint must be 1, or up to {MAX_FOOTPRINT} for buildings",
                 self.id
             )));
         }
@@ -386,6 +404,16 @@ impl Rules {
     #[must_use]
     pub fn unit(&self, kind: UnitKind) -> &UnitDef {
         &self.units[usize::from(kind.0)]
+    }
+
+    /// Tiles a unit covers.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the unit's kind does not come from these rules.
+    #[must_use]
+    pub fn footprint(&self, unit: &crate::Unit) -> Footprint {
+        Footprint::around(unit.pos, self.unit(unit.kind).footprint)
     }
 
     /// Looks up a unit kind supplied by a view or another external source.

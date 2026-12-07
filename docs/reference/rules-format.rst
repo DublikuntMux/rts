@@ -145,6 +145,14 @@ Unit types
    * - ``building``
      - boolean, optional
      - Stationary unit with one health pool and no weapon. Defaults to false.
+   * - ``footprint``
+     - integer, optional
+     - Tiles per side of the square a building covers, 1 to 4. Defaults to 1;
+       other units must leave it at 1. Every covered tile uses ``size`` of its
+       capacity, units train and workers deliver or build from any tile that
+       shares an edge with the square, and weapons measure range to the
+       nearest covered tile. Give a wide building a matching ``radius`` or
+       ``visual_bounds`` so its sprite spans the square.
    * - ``weapon``
      - optional weapon
      - ``Some((range, damage, cooldown))``, or ``None`` (the default) for a
@@ -398,7 +406,9 @@ Skirmish economy
 
 A skirmish requires ``worker``, armed ``soldier``, ``headquarters``,
 and ``barracks`` unit kinds. Both buildings set ``building: true``, use
-the full tile capacity, and have one health pool and no weapon. They remain
+the full tile capacity of every tile in their ``footprint``, and have one
+health pool and no weapon. The bundled headquarters covers 3×3 tiles and the
+barracks 2×2. They remain
 stationary and can have zero speed.
 
 In ``economy: Some((...))``, specify ``initial``, ``worker_cost``,

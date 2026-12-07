@@ -12,7 +12,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    IVec2, PlayerId, Sim, UnitId, UnitKind, movement::MoveOrder, rules::Weapon, tile_of,
+    IVec2, PlayerId, Sim, Unit, UnitId, UnitKind, movement::MoveOrder, rules::Weapon, tile_of,
     visibility::tile_in_sight,
 };
 
@@ -71,6 +71,17 @@ impl Sim {
             })
     }
 
+    /// Where a shot from `from` meets the target: its center, or the nearest tile of a wide
+    /// building, so attackers beside any edge are in range.
+    fn aim_point(&self, target: &Unit, from: IVec2) -> IVec2 {
+        let footprint = self.rules.footprint(target);
+        if footprint.side == 1 {
+            target.pos
+        } else {
+            footprint.nearest_tile_center(from)
+        }
+    }
+
     /// Volleys fired during the latest tick, in firing order.
     #[must_use]
     pub fn volleys(&self) -> &[Volley] {
@@ -92,18 +103,19 @@ impl Sim {
                 .unit(unit.kind)
                 .weapon
                 .expect("attack orders need weapons");
-            let Some(goal) = self.units.get(&target).map(|target| target.pos) else {
+            let Some(goal) = self.units.get(&target) else {
                 self.end_attack(id);
                 continue;
             };
-            if !self.can_target(unit.owner, goal) {
+            if !self.can_target_unit(unit.owner, goal) {
                 self.end_attack(id);
                 continue;
             }
-            if in_range(unit.pos, goal, &weapon) {
+            if in_range(unit.pos, self.aim_point(goal, unit.pos), &weapon) {
                 self.move_orders.remove(&id);
                 continue;
             }
+            let goal = goal.pos;
             let current = self.move_orders.get(&id).map(MoveOrder::target);
             if current.is_some_and(|current| tile_of(current) == tile_of(goal)) {
                 continue;
@@ -146,7 +158,8 @@ impl Sim {
                     .units
                     .get(target)
                     .is_some_and(|target| {
-                        in_range(pos, target.pos, &weapon) && self.can_target(owner, target.pos)
+                        in_range(pos, self.aim_point(target, pos), &weapon)
+                            && self.can_target_unit(owner, target)
                     })
                     .then_some(*target),
                 None => self.nearest_enemy(pos, owner, &weapon),
@@ -163,10 +176,10 @@ impl Sim {
             .iter()
             .filter(|(_, unit)| {
                 unit.owner != owner
-                    && in_range(pos, unit.pos, weapon)
-                    && self.can_target(owner, unit.pos)
+                    && in_range(pos, self.aim_point(unit, pos), weapon)
+                    && self.can_target_unit(owner, unit)
             })
-            .min_by_key(|&(&id, unit)| (distance_squared(pos, unit.pos), id))
+            .min_by_key(|&(&id, unit)| (distance_squared(pos, self.aim_point(unit, pos)), id))
             .map(|(&id, _)| id)
     }
 

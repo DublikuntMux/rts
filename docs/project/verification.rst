@@ -9,6 +9,19 @@ device.
 CLI server, GUI server hosting, and tactical RTS UI
 ---------------------------------------------------
 
+**Multi-tile buildings (2026-12-07).** ``Footprint`` unit tests cover
+centering for one-, two-, and three-tile squares, edge neighbors in their
+original order, and overlap. Simulation tests reject a unit placed inside a
+headquarters, train a worker beside the 3×3 edge, route a worker around all
+nine tiles, build a 2×2 barracks from its edge while it reserves all four
+tiles, refuse sites over a deposit or a headquarters, and let a soldier fire
+from a diagonal corner at a headquarters it sees only through one corner
+tile. Replay tests refuse older recordings, including an unknown older
+layout, and the library test shows the older-version message. The bundled
+maps, the random server layout, and AI barracks placement load and run in
+the existing skirmish, AI, and replay suites. A rendered match was not
+inspected.
+
 **Rifleman skin prototype.** Graphics tests validate the optional skin
 configuration. Client rendering tests check the three variants, strip frame
 geometry, frozen playback poses, frame zero during travel, and pose and

@@ -3,8 +3,9 @@ Multiplayer protocol
 
 Clients and the server exchange compact binary messages over QUIC, defined in
 ``rts_net`` (``crates/net/src/lib.rs``, ``wire.rs``, ``assets.rs``, and
-``quic.rs``). The current protocol version is **12**. Older clients are
-incompatible. Version 8 and 9 replays still load; see :doc:`replay-format`.
+``quic.rs``). The current protocol version is **13**. Older clients are
+incompatible. Replays saved before version 10 are refused; see
+:doc:`replay-format`.
 
 Encoding and streams
 --------------------
@@ -154,7 +155,7 @@ Example text frames:
 
 .. code-block:: text
 
-   Join(version:9,code:"K7Q2PX",name:"Ada")
+   Join(version:13,code:"K7Q2PX",name:"Ada")
    Input(tick:42,commands:[Move(units:[(0),(1)],target:(11147,14223))])
    View(frame:(tick:40,explored:[],units:[],removed:[],deposits:[],resources:None,headquarters:None,outcome:None,volleys:[]))
 
@@ -171,9 +172,9 @@ Message sequence
    hide footbox
    participant Client as C
    participant Server as S
-   C -> S : Rooms { version: 12 }
+   C -> S : Rooms { version: 13 }
    S --> C : Rooms { rooms }
-   C -> S : Create { version: 12, name, public }\nor Join { version: 12, code, name }
+   C -> S : Create { version: 13, name, public }\nor Join { version: 13, code, name }
    S --> C : Setup (compact binary + deflate)
    S --> C : Lobby { code, player, public, slots }
    C -> C : parse rules,\ncompute checksum

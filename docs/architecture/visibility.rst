@@ -31,7 +31,8 @@ Pieces
      - Explored and currently visible tiles of one player. Each unit sees a
        disc of radius ``UnitDef::sight`` whole tiles around its tile (offsets
        with ``dx² + dy² ≤ r² + r``). Sight is recomputed every tick from the
-       player's own units.
+       player's own units. A player sees a building when any tile of its
+       footprint is visible.
    * - ``PlayerKnowledge``
      - The authority's record of one player's knowledge. ``observe(&sim)``
        returns a ``ViewFrame`` with what changed since the previous

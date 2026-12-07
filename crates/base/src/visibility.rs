@@ -14,9 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Command, Deposit, DepositId, IVec2, LoadError, MAX_MAP_SIDE, MAX_PLAYERS, MatchOutcome,
-    PlayerId, ResourceKind, Resources, Rules, Sim, TILE, TerrainId, Training, Unit, UnitId, Volley,
-    tile_of,
+    Command, Deposit, DepositId, Footprint, IVec2, LoadError, MAX_MAP_SIDE, MAX_PLAYERS,
+    MatchOutcome, PlayerId, ResourceKind, Resources, Rules, Sim, TILE, TerrainId, Training, Unit,
+    UnitId, Volley, tile_of,
 };
 
 /// How much of a tile a player knows.
@@ -103,6 +103,15 @@ impl FogVisibility {
     #[must_use]
     pub fn sees(&self, pos: IVec2) -> bool {
         self.tile(tile_of(pos)) == TileVisibility::Visible
+    }
+
+    /// Whether any tile the unit covers is visible.
+    #[must_use]
+    pub fn sees_unit(&self, rules: &Rules, unit: &Unit) -> bool {
+        rules
+            .footprint(unit)
+            .tiles()
+            .any(|tile| self.tile(tile) == TileVisibility::Visible)
     }
 
     fn index(&self, tile: IVec2) -> Option<usize> {
@@ -420,7 +429,7 @@ impl PlayerKnowledge {
 
         let mut current = BTreeMap::new();
         for (id, unit) in sim.units() {
-            if unit.owner == self.player || self.fog.sees(unit.pos) {
+            if unit.owner == self.player || self.fog.sees_unit(sim.rules(), unit) {
                 let alias = UnitId(self.units.observe(id));
                 current.insert(alias, (id, unit));
             }
@@ -493,7 +502,7 @@ impl PlayerKnowledge {
             let attack = sim.attack_target(id);
             let attack_target = attack.and_then(|target| {
                 let target_unit = sim.unit(target)?;
-                self.fog.sees(target_unit.pos).then_some(())?;
+                self.fog.sees_unit(sim.rules(), target_unit).then_some(())?;
                 self.unit_alias(target)
             });
             Some(OwnUnitState {
@@ -544,7 +553,7 @@ impl PlayerKnowledge {
             Command::Attack { target, .. } => {
                 let id = self.units.resolve(target.0)?;
                 let unit = sim.unit(id)?;
-                if unit.owner == self.player || !self.fog.sees(unit.pos) {
+                if unit.owner == self.player || !self.fog.sees_unit(sim.rules(), unit) {
                     return None;
                 }
                 *target = id;
@@ -586,7 +595,7 @@ impl PlayerKnowledge {
         match &command {
             Command::Attack { target, .. } => {
                 let unit = sim.unit(*target)?;
-                if unit.owner == self.player || !self.fog.sees(unit.pos) {
+                if unit.owner == self.player || !self.fog.sees_unit(sim.rules(), unit) {
                     return None;
                 }
             }
@@ -1056,25 +1065,39 @@ impl PlayerView {
     /// authority refuses them. The authority decides.
     #[must_use]
     pub fn can_place_barracks(&self, target: IVec2) -> bool {
+        let Some(site) = self.barracks_site(target) else {
+            return false;
+        };
         if self.resources.is_none()
             || self.outcome.is_some()
-            || !self.fog.sees(target)
-            || self.speed_modifier(target).is_none_or(|speed| speed == 0)
+            || !site.tiles().all(|tile| {
+                let pos = tile * TILE;
+                self.fog.sees(pos) && self.speed_modifier(pos).is_some_and(|speed| speed != 0)
+            })
         {
             return false;
         }
-        let tile = tile_of(target);
-        !self.units().any(|(_, unit)| tile_of(unit.pos) == tile)
+        !self
+            .units()
+            .any(|(_, unit)| self.rules.footprint(unit).overlaps(site))
             && !self
                 .deposits
                 .values()
-                .any(|deposit| tile_of(deposit.pos) == tile)
+                .any(|deposit| site.contains(tile_of(deposit.pos)))
             && !self.units.values().any(|unit| {
                 unit.own
                     .as_ref()
                     .and_then(|own| own.build_target)
-                    .is_some_and(|site| tile_of(site) == tile)
+                    .and_then(|other| self.barracks_site(other))
+                    .is_some_and(|other| other.overlaps(site))
             })
+    }
+
+    /// The tiles a barracks ordered at `target` would cover.
+    #[must_use]
+    pub fn barracks_site(&self, target: IVec2) -> Option<Footprint> {
+        let barracks = self.rules.unit(self.rules.unit_kind("barracks")?);
+        Some(Footprint::around(target, barracks.footprint))
     }
 }
 

@@ -171,7 +171,8 @@ fn generate(rng: &mut StdRng) -> String {
     let mut taken = Vec::new();
     for &(sx, sy) in &starts {
         taken.push((sx, sy));
-        for (dx, dy) in [(-1, -1), (1, -1), (-1, 1), (1, 1)] {
+        // Workers stand just outside a headquarters of up to 3×3 tiles.
+        for (dx, dy) in [(-1, -2), (1, -2), (-1, 2), (1, 2)] {
             taken.push((sx + dx, sy + dy));
         }
     }
@@ -232,7 +233,8 @@ fn generate(rng: &mut StdRng) -> String {
             text,
             "        (kind: \"headquarters\", owner: {owner}, pos: ({x}.5, {y}.5)),"
         );
-        for (dx, dy) in [(-1, -1), (1, -1), (-1, 1), (1, 1)] {
+        // Workers stand just outside a headquarters of up to 3×3 tiles.
+        for (dx, dy) in [(-1, -2), (1, -2), (-1, 2), (1, 2)] {
             let _ = writeln!(
                 text,
                 "        (kind: \"worker\", owner: {owner}, pos: ({}.5, {}.5)),",

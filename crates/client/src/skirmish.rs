@@ -857,19 +857,26 @@ pub fn draw_construction(
     if !game.view.is_skirmish() {
         return;
     }
-    let size = Vec2::splat(to_world_distance(rts_base::TILE));
+    let mut draw_site = |target: SimPos, color: Color| {
+        if let Some(site) = game.view.barracks_site(target) {
+            let size = Vec2::splat(to_world_distance(site.side * rts_base::TILE));
+            gizmos.rect_2d(
+                Isometry2d::from_translation(to_world(site.center())),
+                size,
+                color,
+            );
+        }
+    };
     for site in workers(game, selection).filter_map(|worker| game.view.build_target(worker)) {
-        gizmos.rect_2d(Isometry2d::from_translation(to_world(site)), size, SIGNAL);
+        draw_site(site, SIGNAL);
     }
     if let Some(target) = preview {
-        let tile = rts_base::tile_of(target);
-        let center = (tile * rts_base::TILE) + SimPos::splat(rts_base::TILE / 2);
         let color = if can_place_barracks(game, target) {
             style.accepted_order_color
         } else {
             style.blocked_order_color
         };
-        gizmos.rect_2d(Isometry2d::from_translation(to_world(center)), size, color);
+        draw_site(target, color);
     }
 }
 

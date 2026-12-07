@@ -26,7 +26,7 @@ use std::{
 
 pub use combat::{Shot, Volley};
 pub use command::{Command, INPUT_DELAY_TICKS};
-pub use coords::{TILE, tile_of};
+pub use coords::{Footprint, TILE, tile_of};
 pub use economy::{
     Deposit, DepositId, EconomyRules, PRODUCTION_QUEUE_LIMIT, ResourceKind, Resources,
     ScoutTrainingRules, Training, TrainingKind,
@@ -34,8 +34,8 @@ pub use economy::{
 pub use glam::IVec2;
 pub use map::{MAX_MAP_SIDE, MapData, PlayerSlot, SkirmishMap, Terrain, UnitPlacement};
 pub use rules::{
-    DEFAULT_SIGHT, MAX_DAMAGE_BONUS, MAX_SIGHT, RankDef, Rules, SPEED_SCALE, SquadGrid, TerrainDef,
-    TerrainId, UnitDef, UnitKind, VisualBounds, Weapon,
+    DEFAULT_SIGHT, MAX_DAMAGE_BONUS, MAX_FOOTPRINT, MAX_SIGHT, RankDef, Rules, SPEED_SCALE,
+    SquadGrid, TerrainDef, TerrainId, UnitDef, UnitKind, VisualBounds, Weapon,
 };
 
 pub use skirmish::MatchOutcome;
@@ -212,20 +212,29 @@ impl Sim {
                     placement.owner
                 )));
             }
-            if sim.terrain.speed_modifier(placement.pos, &sim.rules) == 0 {
-                return Err(LoadError::invalid(format!(
-                    "unit {index} is outside the map or on blocked terrain"
-                )));
+            let definition = sim.rules.unit(kind);
+            let footprint = Footprint::around(placement.pos, definition.footprint);
+            // Wide buildings snap to their footprint; other units keep their exact position.
+            let pos = if footprint.side > 1 {
+                footprint.center()
+            } else {
+                placement.pos
+            };
+            let size = definition.size;
+            for tile in footprint.tiles() {
+                if sim.terrain.speed_modifier(tile * TILE, &sim.rules) == 0 {
+                    return Err(LoadError::invalid(format!(
+                        "unit {index} is outside the map or on blocked terrain"
+                    )));
+                }
+                if !occupancy.fits(tile, size, sim.rules.tile_capacity()) {
+                    return Err(LoadError::invalid(format!(
+                        "unit {index} exceeds tile capacity at {tile:?}"
+                    )));
+                }
             }
-            let size = sim.rules.unit(kind).size;
-            if !occupancy.fits(tile_of(placement.pos), size, sim.rules.tile_capacity()) {
-                return Err(LoadError::invalid(format!(
-                    "unit {index} exceeds tile capacity at {:?}",
-                    tile_of(placement.pos)
-                )));
-            }
-            occupancy.add(placement.pos, size);
-            sim.spawn_unit(kind, PlayerId(placement.owner), placement.pos);
+            occupancy.add_footprint(footprint, size);
+            sim.spawn_unit(kind, PlayerId(placement.owner), pos);
         }
         if let Some(skirmish) = &map.skirmish {
             sim.setup_skirmish(skirmish)?;
@@ -269,7 +278,7 @@ impl Sim {
         }
         let mut occupancy = Occupancy::new(self.terrain.size());
         for unit in self.units.values() {
-            occupancy.add(unit.pos, self.rules.unit(unit.kind).size);
+            occupancy.add_footprint(self.rules.footprint(unit), self.rules.unit(unit.kind).size);
         }
         let reserved = self.reserved_build_tiles();
         let mut groups = BTreeMap::<MoveGroupId, MovingGroup>::new();
@@ -435,7 +444,7 @@ impl Sim {
         if self
             .units
             .get(&target)
-            .is_none_or(|target| target.owner == player || !self.can_target(player, target.pos))
+            .is_none_or(|target| target.owner == player || !self.can_target_unit(player, target))
         {
             return;
         }

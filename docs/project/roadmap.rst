@@ -213,8 +213,8 @@ Fog of war
    binds them to the sender's knowledge, requires targets in sight, and checks
    again when they execute. The server plays a fresh server-private random
    layout by default. Online clients record player-perspective replays; solo
-   matches keep full replays (version 9, fog-aware combat) and still load
-   version 8. See :doc:`../architecture/visibility`.
+   matches keep full replays with fog-aware combat. See
+   :doc:`../architecture/visibility`.
 
 QUIC transport, compact wire protocol, localization, and asset sync
    Removed browser (``wasm32``) support and WebSocket transport in favor of
@@ -283,6 +283,13 @@ Phone replay controls
 Rifleman skin prototype
    Ordinary rifle squads have three cosmetic variants. Client graphics can
    assign horizontal idle sprite strips to individual skins.
+
+Multi-tile buildings
+   Rules give buildings a square ``footprint``. The headquarters covers 3×3
+   tiles and the barracks 2×2: placement, construction, delivery, training,
+   pathing, fog, and weapon range all use the covered tiles. Protocol 13 and
+   replay version 10 carry the change; older recordings are refused with an
+   explanation.
 
 Upcoming
 --------
