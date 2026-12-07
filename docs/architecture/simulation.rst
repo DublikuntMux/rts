@@ -210,9 +210,13 @@ Combat
 **Pursuit** (before movement) visits attack orders in attacker ID order. An
 order whose target no longer exists ends together with the attacker's move
 order. An attacker within weapon range of its target drops its move order so
-it can fire this tick. Otherwise it keeps its route while the target stays in
-the same tile, or plans a new route to the target's position. An unreachable
-target ends the order.
+it can fire this tick. Otherwise it keeps a route that still ends on the
+target, or plans a new one. A one-tile target is approached at its position.
+A wide building is approached through its covered tiles, nearest first,
+never across the building itself or a known building or build site; its
+current route is kept only while it stays open that way, so a building laid
+out beside it later sends the attacker around. An unreachable target ends
+the order.
 
 **Fire** (after movement) visits every armed unit in ID order. Its cooldown
 counts down by one; a unit with ticks left or with a move order does not fire.

@@ -234,3 +234,40 @@ fn attackers_go_around_a_building_beside_the_nearest_edge() {
     });
     assert!(hit);
 }
+
+#[test]
+fn attackers_replan_when_a_building_site_blocks_their_route() {
+    // The enemy worker lays out a barracks over (5, 3) to (6, 4) after the soldier set off
+    // toward the nearest headquarters tile (7, 3).
+    let mut sim = simulation(
+        r#"(kind: "soldier", owner: 0, pos: (4.5, 3.5)),
+           (kind: "worker", owner: 1, pos: (5.5, 5.5)),"#,
+    );
+    let enemy = sim.headquarters(PlayerId(1)).unwrap();
+    let soldier = UnitId(2);
+    let worker = UnitId(3);
+    let health = sim.unit(enemy).unwrap().health();
+    sim.step_with_commands([(
+        PlayerId(0),
+        Command::Attack {
+            units: vec![soldier],
+            target: enemy,
+        },
+    )]);
+    sim.step_with_commands([(
+        PlayerId(1),
+        Command::BuildBarracks {
+            units: vec![worker],
+            target: center(5, 3),
+        },
+    )]);
+    assert!(
+        !sim.can_place_barracks(PlayerId(0), center(5, 3)),
+        "the site is laid out"
+    );
+    let hit = (0..200).any(|_| {
+        sim.step();
+        sim.unit(enemy).unwrap().health() < health
+    });
+    assert!(hit);
+}

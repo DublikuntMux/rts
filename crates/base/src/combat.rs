@@ -118,20 +118,31 @@ impl Sim {
             }
             // Keep a route that already ends anywhere on the target.
             let footprint = self.rules.footprint(goal);
-            let current = self.move_orders.get(&id).map(MoveOrder::target);
-            if current.is_some_and(|current| footprint.contains(tile_of(current))) {
-                continue;
-            }
+            let current = self
+                .move_orders
+                .get(&id)
+                .map(MoveOrder::target)
+                .filter(|current| footprint.contains(tile_of(*current)));
             let route = if footprint.side == 1 {
+                if current.is_some() {
+                    continue;
+                }
                 self.route_known(unit.owner, unit.pos, aim, &|_| true)
             } else {
                 // A wide building's inner tiles are walled in, and its nearest tile may be
                 // unexplored or cut off by a neighboring building. Try covered tiles nearest
-                // first, never through the target or a known building or build site.
+                // first, never through the target or a known building or build site. A
+                // building placed since keeps the current route only while it stays open.
                 let blockers = self.work_route_blockers(unit.owner);
                 let open = |tile: IVec2| {
                     !footprint.contains(tile) && !blockers.contains(&(tile.x, tile.y))
                 };
+                if current.is_some_and(|current| {
+                    self.route_known(unit.owner, unit.pos, current, &open)
+                        .is_some()
+                }) {
+                    continue;
+                }
                 let mut tiles: Vec<_> = footprint.tiles().collect();
                 tiles.sort_by_key(|&tile| distance_squared(unit.pos, tile * TILE + TILE / 2));
                 tiles.into_iter().find_map(|tile| {
